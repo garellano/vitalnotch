@@ -1,0 +1,132 @@
+import AppKit
+import Testing
+import VitalCore
+@testable import VitalNotch
+
+/// Presses the real buttons of the real window. It stays transparent and never takes the keyboard.
+@MainActor @Suite(.serialized, .enabled(if: !NSScreen.screens.isEmpty)) struct DetailPanelTests {
+    private let controller = DetailController(), panel: NotchPanel
+    private final class Log { var actions: [Action] = [], open: [Subject?] = [] }
+    private let log = Log()
+
+    init() {
+        _ = NSApplication.shared
+        panel = NotchPanel(screen: NSScreen.screens[0])
+        let sample = Gallery.sample()
+        controller.snapshot = {
+            var s = sample
+            s.now = Date()
+            return s
+        }
+        controller.perform = { [log] in log.actions.append($0) }
+        controller.onChange = { [log] subject, _ in log.open.append(subject) }
+    }
+
+    private func announce(_ subject: Subject) {
+        controller.announce(subject, on: panel)
+        controller.window?.alphaValue = 0
+    }
+
+    private func button(_ title: String) -> NSButton? {
+        func find(_ view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.attributedTitle.string == title { return button }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return controller.window.flatMap { find($0.detailView) }
+    }
+
+    /// `performClick` spins an event loop of its own, which ends the test process without an error.
+    private func press(_ button: NSButton) {
+        if button.isEnabled { button.sendAction(button.action, to: button.target) }
+    }
+
+    @Test func aStrayClickCannotApprove() async throws {
+        announce(.sessions)
+        #expect(button("Allow once")?.isEnabled == false && button("Deny")?.isEnabled == false)
+        controller.window?.detailView.onAction?(.allow(UUID()))
+        #expect(log.actions.isEmpty, "only the question on screen can be answered")
+        try await Task.sleep(for: .seconds(1.2))
+        let allow = try #require(button("Allow once"))
+        #expect(allow.isEnabled && allow.keyEquivalent.isEmpty, "Return must never approve")
+        press(allow)
+        guard case .allow = log.actions.first else { return #expect(Bool(false), "got \(log.actions)") }
+        controller.close()
+        #expect(controller.window == nil && log.open == [.sessions, nil])
+    }
+
+    @Test func theNextQuestionKeepsThePanelOpen() async throws {
+        var s = Gallery.sample()
+        s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: "git push"), at: Date())
+        s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        controller.snapshot = {
+            s.now = Date()
+            return s
+        }
+        controller.perform = { if case .deny(let id) = $0 { s.board.resolve(id) } }
+        announce(.sessions)
+        defer { controller.close() }
+        try await Task.sleep(for: .seconds(1.2))
+        press(try #require(button("Deny")))
+        #expect(controller.window?.detailView.detail?.title == "api needs you" && button("Allow once")?.isEnabled == false, "each question gets its own wait")
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
+        press(try #require(button("Deny")))
+        try await Task.sleep(for: .seconds(2.3))
+        #expect(!controller.isOpen, "nobody is waiting any more")
+    }
+
+    @Test func aQuestionThatArrivesWhileThePanelLeavesKeepsItOpen() async throws {
+        var s = Gallery.sample()
+        controller.snapshot = {
+            s.now = Date()
+            return s
+        }
+        controller.perform = { if case .deny(let id) = $0 { s.board.resolve(id) } }
+        announce(.sessions)
+        defer { controller.close() }
+        try await Task.sleep(for: .seconds(1.2))
+        press(try #require(button("Deny")))
+        try await Task.sleep(for: .seconds(1))
+        s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: "git push"), at: Date())
+        s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        controller.refresh()
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
+    }
+
+    /// The announcement comes a moment after the question, which an open panel already shows.
+    @Test func announcingAgainDoesNotDisarmTheButtons() async throws {
+        announce(.sessions)
+        defer { controller.close() }
+        try await Task.sleep(for: .seconds(1.2))
+        announce(.sessions)
+        #expect(button("Deny")?.isEnabled == true)
+    }
+
+    @Test func leavingClosesThePanel() throws {
+        announce(.usage)
+        press(try #require(button("Open usage page")))
+        #expect(log.actions == [.openUsagePage] && !controller.isOpen)
+    }
+
+    @Test func thePanelHangsFromTheNotch() throws {
+        announce(.memory)
+        defer { controller.close() }
+        let frame = try #require(controller.window?.frame), screen = NSScreen.screens[0].frame
+        #expect(abs(frame.maxY - panel.frame.minY) < 1 && screen.contains(frame) && !controller.window!.isKeyWindow)
+        announce(.cpu)
+        #expect(controller.subject == .cpu)
+    }
+
+    @Test func everyPictureHasItsOwnButton() {
+        var clicked: [Subject] = []
+        panel.notchView.onClick = { clicked.append($0) }
+        let buttons = panel.notchView.subviews.compactMap { $0 as? NSButton }
+        buttons.forEach(press)
+        #expect(clicked == Subject.allCases)
+        for (i, a) in buttons.enumerated() { for b in buttons[(i + 1)...] { #expect(!a.frame.intersects(b.frame)) } }
+    }
+
+    @Test(arguments: [("c071f18c", true), ("my_job-2", true), ("", false), ("-rf", false), ("a b", false), ("a;ls", false), ("é", false), ("a\n", false)])
+    func onlyPlainNamesReachACommandLine(name: String, expected: Bool) { #expect(Destination.isPlainName(name) == expected) }
+}
