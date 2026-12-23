@@ -25,31 +25,29 @@ extension Mood {
 extension Art {
     /// The mascot is a flip book: each pose is a still picture, and poses are cached.
     public static func mascot(_ mood: Mood, pose: Int) -> Picture {
-        Picture(width: 48) { c in Mascot(c: c, mood: mood, pose: pose).draw() }
+        Picture(width: 27) { c in Mascot(c: c, mood: mood, pose: pose).draw() }
     }
 }
 
+/// Pixel art on a one-point grid, so every edge is sharp on any screen.
 private struct Mascot {
-    /// One "pixel" of the mascot: 3 device pixels on a Retina screen, so its edges stay crisp.
-    static let unit = 1.5
-
     let c: Canvas
     let mood: Mood
     let pose: Int
     var odd: Bool { pose % 2 == 1 }
 
+    /// Where the head starts. Hopping is just a different `top`.
     var top: Double {
         switch mood {
-        case .sleeping: 15
-        case .done: odd ? 8 : 11.5
-        case .overloaded: odd ? 10.5 : 11.5
-        default: 11.5
+        case .sleeping: 7
+        case .done: odd ? 3 : 5
+        case .overloaded: odd ? 4 : 5
+        default: 5
         }
     }
 
     func draw() {
-        let skin = mood == .sleeping ? Ink.petAsleep : Ink.pet
-        body(3, 0, 12, 8, skin)
+        body(3, 0, 12, 8, mood == .sleeping ? Ink.petAsleep : Ink.pet)
         if mood != .sleeping {
             for x in [4.0, 6, 11, 13] { body(x, 8, 1, mood == .done && odd ? 3 : 2) }
         }
@@ -63,28 +61,22 @@ private struct Mascot {
         }
     }
 
-    /// Rectangle in mascot pixels, relative to the head.
+    /// Rectangle relative to the head, so it hops with it.
     func body(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: UInt32 = Ink.pet) {
-        let u = Self.unit
-        c.rect(x * u, top + y * u, w * u, h * u, color)
+        c.rect(x, top + y, w, h, color)
     }
 
-    /// Rectangle with mascot-pixel x, but fixed y and height in points.
-    func prop(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: UInt32) {
-        c.rect(x * Self.unit, y, w * Self.unit, h, color)
-    }
-
-    func eyes(shift: Double, y: Double, height: Double) {
-        body(5 + shift, y, 1, height, Ink.dark)
-        body(12 + shift, y, 1, height, Ink.dark)
+    func eyes(_ x: Double, y: Double, height: Double) {
+        body(x, y, 1, height, Ink.dark)
+        body(x + 7, y, 1, height, Ink.dark)
     }
 
     func sleeping() {
-        body(1.5, 5.5, 15, 1.7, Ink.petAsleep)
-        body(4.4, 3.6, 2.4, 0.7, Ink.dark)
-        body(11.4, 3.6, 2.4, 0.7, Ink.dark)
-        letterZ(x: 26.5, y: 9.5, size: 4.6, 0xB7C9CA, width: 1.5)
-        letterZ(x: 32.5, y: 4.5, size: 3.4, 0x7F9698, width: 1.2)
+        body(1, 6, 16, 2, Ink.petAsleep)
+        body(4, 4, 3, 1, Ink.dark)
+        body(11, 4, 3, 1, Ink.dark)
+        letterZ(x: 17.5, y: 4.5, size: 3.5, 0xB7C9CA, width: 1.1)
+        letterZ(x: 22.5, y: 1, size: 2.5, 0x7F9698, width: 0.9)
     }
 
     func letterZ(x: Double, y: Double, size s: Double, _ color: UInt32, width: Double) {
@@ -93,49 +85,45 @@ private struct Mascot {
 
     func thinking() {
         body(1, 4, 16, 2)
-        eyes(shift: 0.5, y: 1, height: 2)
-        for i in 0..<3 {
-            let n = Double(i)
-            c.circle((17.8 + n * 3) * Self.unit, 9 - n * 0.8, 1.4 + n * 0.35, Ink.cream, i <= pose % 4 ? 1 : 0.18)
+        eyes(6, y: 1, height: 2)
+        for (i, dot) in [(18.5, 5.5, 1.0), (21.5, 4.5, 1.25), (25, 3.5, 1.5)].enumerated() {
+            c.circle(dot.0, dot.1, dot.2, Ink.cream, i <= pose % 4 ? 1 : 0.2)
         }
     }
 
     func typing() {
-        body(1, odd ? 2.6 : 4, 2, 2)
-        body(15, odd ? 4 : 5.4, 2.6, 2)
-        eyes(shift: 1, y: 2.4, height: 2)
-        prop(18, 26, 7.5, 1.8, 0xC4D2D4)
-        c.line([(25 * Self.unit, 26), (27.4 * Self.unit, 15.5)], 0xC4D2D4, width: 1.7, cap: .butt)
-        prop(18.4 + Double(pose % 3) * 2, 24.2, 1.6, 1, Ink.mint)
+        body(1, odd ? 3 : 4, 2, 2)
+        body(15, odd ? 4 : 5, 3, 2)
+        eyes(6, y: 2, height: 2)
+        c.rect(18, 14, 7, 1, 0xC4D2D4)
+        c.line([(24.8, 14.5), (26.2, 8)], 0xC4D2D4, width: 1.1, cap: .butt)
+        c.rect(18 + Double(pose % 3) * 2, 13, 1, 1, Ink.mint)
     }
 
     func helmet() {
-        body(4, -2.6, 10, 2.4, Ink.amber)
-        body(2.6, -0.5, 12.8, 1.1, Ink.amber)
-        body(8.2, -3.4, 1.6, 1.4, Ink.amber)
-        prop(odd ? 0.6 : 0, odd ? 8.5 : 13, 1.2, 2.4, 0x8FD6F2)
-        prop(odd ? 21 : 20, odd ? 17 : 13, 1.1, 1.6, Ink.amber)
-        prop(odd ? 23 : 22.6, odd ? 12 : 18, 1.1, 1.6, Ink.amber)
+        body(8, -4, 2, 1, Ink.amber)
+        body(4, -3, 10, 2, Ink.amber)
+        body(2, -1, 14, 1, Ink.amber)
+        c.rect(0, odd ? 4 : 7, 1, 2, 0x8FD6F2)
+        c.rect(odd ? 21 : 20, odd ? 9 : 6, 1, 1, Ink.amber)
+        c.rect(odd ? 22 : 23, odd ? 5 : 10, 1, 1, Ink.amber)
     }
 
     func waiting() {
         body(1, 4, 2, 2)
-        eyes(shift: 0, y: 2, height: 2.4)
-        body(15, odd ? -2.4 : 0, 1.8, odd ? 5.4 : 4.4)
-        let x = 20.5 * Self.unit
-        c.rect(x, 4, 10.5, 17, Ink.amber, radius: 3)
-        c.rect(x + 4.2, 7, 2.1, 7, Ink.dark)
-        c.rect(x + 4.2, 15.6, 2.1, 2.1, Ink.dark)
+        eyes(5, y: 2, height: 2)
+        body(15, odd ? -2 : 0, 2, odd ? 5 : 4)
+        c.rect(20, 3, 6, 12, Ink.amber, radius: 1.5)
+        c.rect(22, 5, 2, 5, Ink.dark)
+        c.rect(22, 11, 2, 2, Ink.dark)
     }
 
     func celebrating() {
-        body(1.2, odd ? -1.6 : 1, 1.8, 5)
-        body(15, odd ? -1.6 : 1, 1.8, 5)
-        let u = Self.unit
-        for x in [4.6, 11.6] {
-            let y = top + 3.6 * u
-            c.line([(x * u, y), ((x + 1.1) * u, y - 1.3 * u), ((x + 2.2) * u, y)], Ink.dark, width: 1.3)
+        body(1, odd ? -2 : 1, 2, 5)
+        body(15, odd ? -2 : 1, 2, 5)
+        for x in [4.5, 11.0] {
+            c.line([(x, top + 4), (x + 1.25, top + 2.5), (x + 2.5, top + 4)], Ink.dark, width: 1)
         }
-        c.line([(19.6 * u, 14), (19.6 * u + 3, 17.4), (19.6 * u + 9, 10)], Ink.mint, width: 2.6)
+        c.line([(19.5, 9), (21.5, 11.2), (25.5, 6)], Ink.mint, width: 1.7)
     }
 }

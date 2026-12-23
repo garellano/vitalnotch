@@ -21,9 +21,12 @@ struct Scene: Equatable {
     }
 }
 
-/// Positions in design points. The left ear holds the hardware, the right ear holds Claude.
+/// Positions in points. The left ear holds the hardware, the right ear holds Claude. The ears are
+/// as narrow as possible because they cover app menus on one side and status icons on the other.
 enum Layout {
-    static let ear = 115.0
-    static let cpuX = 10.8, memoryX = 60.0
-    static let mascotX = 14.0, burstX = 79.0
+    static let leftEar = 65.0, rightEar = 49.0
+    /// Space between both halves on a screen without a notch.
+    static let pillGap = 1.0
+    static let cpuX = 5.0, memoryX = 34.0
+    static let mascotX = 3.0, burstX = 30.0
 }

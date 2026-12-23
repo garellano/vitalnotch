@@ -8,25 +8,22 @@ final class NotchView: NSView {
     private struct MascotKey: Hashable { let mood: Mood, pose: Int }
 
     private let cpu = CALayer(), memory = CALayer(), mascot = CALayer(), burst = CALayer()
-    private let unit: Double
     private let pixelsPerPoint: Double
     private var shown: Scene?
     private var mascotCache: [MascotKey: CGImage] = [:]
 
-    /// `unit` is how many screen points one design point takes.
-    init(size: CGSize, unit: Double, pixelsPerPoint: Double) {
-        self.unit = unit
+    init(size: CGSize, pixelsPerPoint: Double) {
         self.pixelsPerPoint = pixelsPerPoint
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
         layer?.backgroundColor = .black
-        layer?.cornerRadius = 11 * unit
+        layer?.cornerRadius = 9
         layer?.cornerCurve = .continuous
         layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        let rightEar = size.width / unit - Layout.ear
+        let rightEar = size.width - Layout.rightEar
         for (part, x) in [(cpu, Layout.cpuX), (memory, Layout.memoryX), (mascot, rightEar + Layout.mascotX), (burst, rightEar + Layout.burstX)] {
             part.anchorPoint = .zero
-            part.position = CGPoint(x: snap(x * unit), y: 0)
+            part.position = CGPoint(x: snap(x), y: snap((size.height - Art.height) / 2))
             part.contentsScale = pixelsPerPoint
             layer?.addSublayer(part)
         }
@@ -50,7 +47,7 @@ final class NotchView: NSView {
         shown = scene
     }
 
-    private func draw(_ picture: Art.Picture) -> CGImage? { picture.image(scale: unit * pixelsPerPoint) }
+    private func draw(_ picture: Art.Picture) -> CGImage? { picture.image(scale: pixelsPerPoint) }
 
     private func mascotImage(_ mood: Mood, _ pose: Int) -> CGImage? {
         let key = MascotKey(mood: mood, pose: pose)

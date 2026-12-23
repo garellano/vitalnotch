@@ -6,21 +6,19 @@ final class NotchPanel: NSPanel {
     let notchView: NotchView
 
     init(screen: NSScreen) {
-        let frame: CGRect, unit: Double
+        let frame: CGRect
         if screen.safeAreaInsets.top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             let height = screen.safeAreaInsets.top
-            unit = height / Art.height
-            let ear = Layout.ear * unit
-            frame = CGRect(x: left.maxX - ear, y: screen.frame.maxY - height, width: right.minX - left.maxX + 2 * ear, height: height)
+            frame = CGRect(x: left.maxX - Layout.leftEar, y: screen.frame.maxY - height,
+                           width: right.minX - left.maxX + Layout.leftEar + Layout.rightEar, height: height)
         } else {
             // With an auto-hiding menu bar there is no bar to measure, so use its usual height.
             let bar = screen.frame.maxY - screen.visibleFrame.maxY
-            let height = bar > 0 ? min(bar, Art.height) : NSStatusBar.system.thickness
-            unit = height / Art.height
-            let width = (2 * Layout.ear * unit).rounded()
+            let height = max(bar > 0 ? min(bar, 32) : NSStatusBar.system.thickness, Art.height)
+            let width = Layout.leftEar + Layout.pillGap + Layout.rightEar
             frame = CGRect(x: (screen.frame.midX - width / 2).rounded(), y: screen.frame.maxY - height, width: width, height: height)
         }
-        notchView = NotchView(size: frame.size, unit: unit, pixelsPerPoint: screen.backingScaleFactor)
+        notchView = NotchView(size: frame.size, pixelsPerPoint: screen.backingScaleFactor)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]

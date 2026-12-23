@@ -4,14 +4,15 @@ import VitalCore
 /// Every picture the notch can show. Each one is a pure function of its value, so the app
 /// redraws only when the value changes and there is never a running animation.
 public enum Art {
-    /// Design height. Everything else scales from it.
-    public static let height = 32.0
+    /// Same height as the icons macOS puts in the menu bar. Shapes sit on whole points where
+    /// they can, so they stay sharp on screens that are not Retina.
+    public static let height = 18.0
 
     public struct Picture {
         public let width: Double
         let draw: (Canvas) -> Void
 
-        /// `scale` is pixels per design point.
+        /// `scale` is pixels per point.
         public func image(scale: Double) -> CGImage? {
             let w = Int((width * scale).rounded()), h = Int((Art.height * scale).rounded())
             guard w > 0, h > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -27,29 +28,34 @@ public enum Art {
 
     // MARK: CPU
 
-    /// A chip seen from above. Each cell is a core that lights up with its load.
+    /// A chip seen from above. Each cell is a core that lights up with its load; efficiency
+    /// cores get shorter cells in their own rows.
     public static func cpu(_ sample: CPUSampler.Sample) -> Picture {
-        Picture(width: 44) { c in
-            for x in stride(from: 6.5, to: 38, by: 5.1) {
-                c.rect(x, 1.2, 1.7, 3.4, Ink.steel)
-                c.rect(x, 27.4, 1.7, 3.4, Ink.steel)
+        Picture(width: 25) { c in
+            for x in [4.0, 8, 12, 16, 20] {
+                c.rect(x, 0, 1, 2, Ink.steel)
+                c.rect(x, 16, 1, 2, Ink.steel)
             }
-            for y in [7, 12.5, 18, 23] {
-                c.rect(0, y, 3.4, 1.7, Ink.steel)
-                c.rect(40, y, 3.4, 1.7, Ink.steel)
+            for y in [4.0, 7, 10, 13] {
+                c.rect(0, y, 2, 1, Ink.steel)
+                c.rect(23, y, 2, 1, Ink.steel)
             }
-            c.rect(3.2, 4.5, 37, 23, 0x1B292E, radius: 2.5)
-            c.frame(3.2, 4.5, 37, 23, Ink.steel, width: 1.1, radius: 2.5)
+            c.rect(2, 2, 21, 14, Ink.steel, radius: 2)
+            c.rect(2.5, 2.5, 20, 13, 0x16232A, radius: 1.5)
 
-            let count = max(sample.cores.count, 1)
-            let columns = max(4, Int((Double(count) / 3).rounded(.up)))
-            let rows = Int((Double(count) / Double(columns)).rounded(.up))
-            let stepX = 32.8 / Double(columns), stepY = 20.7 / Double(rows)
+            let fast = sample.performanceCores, slow = sample.cores.count - fast
+            let columns = max(4, Int((Double(sample.cores.count) / 3).rounded(.up)))
+            let fastRows = (fast + columns - 1) / columns, slowRows = (slow + columns - 1) / columns
+            guard fastRows + slowRows > 0 else { return }
+            let width = (19 - Double(columns - 1)) / Double(columns)
+            let height = (12 - Double(fastRows + slowRows - 1)) / (Double(fastRows) + Double(slowRows) / 2)
             for (i, load) in sample.cores.enumerated() {
-                let x = 6 + Double(i % columns) * stepX, y = 7 + Double(i / columns) * stepY
-                let h = (stepY - 1.2) * (i >= sample.performanceCores ? 0.77 : 1)
-                c.rect(x, y, stepX - 1.2, h, 0x33474D, radius: 1)
-                c.rect(x, y, stepX - 1.2, h, color(.core(percent: load)), 0.12 + 0.88 * load / 100, radius: 1)
+                let isFast = i < fast, index = isFast ? i : i - fast
+                let row = Double(index / columns)
+                let y = isFast ? 3 + row * (height + 1) : 3 + Double(fastRows) * (height + 1) + row * (height / 2 + 1)
+                let x = 3 + Double(index % columns) * (width + 1), h = isFast ? height : height / 2
+                c.rect(x, y, width, h, 0x33474D)
+                c.rect(x, y, width, h, color(.core(percent: load)), 0.1 + 0.9 * load / 100)
             }
         }
     }
@@ -58,16 +64,16 @@ public enum Art {
 
     /// A memory module whose four chips fill up and change color.
     public static func memory(percent: Double, level: Level) -> Picture {
-        Picture(width: 47) { c in
+        Picture(width: 27) { c in
             let critical = level == .critical
-            c.rect(0, 5, 47, 17.5, critical ? 0x7C2B2B : 0x2F8A66, radius: 1.5)
+            c.rect(0, 3, 27, 10, critical ? 0x7C2B2B : 0x2F8A66, radius: 1.5)
             for i in 0..<4 {
                 let fill = min(1, max(0, percent / 25 - Double(i)))
-                let x = 3.2 + Double(i) * 10.6
-                c.rect(x, 7.6, 8.6, 11.6, critical ? 0x2E0D0D : 0x0D3426, radius: 1)
-                c.rect(x, 19.2 - 11.6 * fill, 8.6, 11.6 * fill, color(level), radius: 1)
+                let x = 2 + Double(i) * 6
+                c.rect(x, 5, 5, 6, critical ? 0x2E0D0D : 0x0D3426)
+                c.rect(x, 11 - 6 * fill, 5, 6 * fill, color(level))
             }
-            for i in 0..<11 where i != 4 { c.rect(1.2 + Double(i) * 4.1, 22.8, 2.9, 5, Ink.amber, radius: 0.6) }
+            for i in 0..<9 where i != 3 { c.rect(1 + Double(i) * 3, 13, 2, 2, Ink.amber) }
         }
     }
 
@@ -75,24 +81,24 @@ public enum Art {
 
     /// Twelve rays that light up as the week is spent. `nil` means "not known yet": all rays dim.
     public static func burst(percent: Double?) -> Picture {
-        Picture(width: 32) { c in
+        Picture(width: 15) { c in
             let used = percent ?? 0
             let level = Level.weeklyUsage(percent: used), critical = level == .critical
             let ink = level < .caution ? Ink.claude : color(level)
-            let reach = 9.5 + 4 * used / 100
+            let reach = 4.7 + 1.5 * used / 100
             for i in 0..<12 {
                 let lit = min(1, max(0, used / 100 * 12 - Double(i)))
                 let long = i % 2 == 0
-                let end = reach * (critical ? (long ? 1.1 : 0.62) : (long ? 1 : 0.86)), start = reach * 0.26
+                let end = reach * (critical ? (long ? 1.1 : 0.62) : (long ? 1 : 0.86)), start = reach * 0.28
                 let angle = Double(i) * .pi / 6, dx = sin(angle), dy = -cos(angle)
                 func ray(to r: Double, _ alpha: Double) {
-                    c.line([(16 + dx * start, 16 + dy * start), (16 + dx * r, 16 + dy * r)], ink, alpha,
-                           width: critical ? 3.4 : 2.7, cap: critical ? .butt : .round)
+                    c.line([(7.5 + dx * start, 9 + dy * start), (7.5 + dx * r, 9 + dy * r)], ink, alpha,
+                           width: critical ? 1.6 : 1.3, cap: critical ? .butt : .round)
                 }
-                ray(to: end, 0.24)
+                if lit < 1 { ray(to: end, 0.28) }
                 if lit > 0.05 { ray(to: start + (end - start) * lit, 1) }
             }
-            if critical { c.circle(16, 16, 4, Ink.red) }
+            if critical { c.circle(7.5, 9, 2, Ink.red) }
         }
     }
 

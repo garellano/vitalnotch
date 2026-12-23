@@ -1,7 +1,12 @@
 import AppKit
 import IOKit.ps
+import os
 import VitalArt
 import VitalCore
+
+/// Free unless someone is watching: `log stream --level debug --predicate 'subsystem == "com.garellano.vitalnotch"'`.
+/// Never logs commands or file names.
+private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claude")
 
 @MainActor final class AppController: NSObject, NSApplicationDelegate {
     private enum Pace {
@@ -85,6 +90,7 @@ import VitalCore
                 scene.weekPercent = merged.percent(at: Date()).rounded()
             }
         }
+        log.debug("event \(event.name, privacy: .public) \(event.tool ?? "", privacy: .public) pid \(event.pid) session \(event.sessionID.prefix(8), privacy: .public)")
         board.apply(event, at: Date())
         updateMood()
     }
@@ -98,6 +104,7 @@ import VitalCore
             DispatchQueue.main.asyncAfter(deadline: .now() + end.timeIntervalSince(now) + 0.05, execute: sleep)
         }
         if mood != scene.mood {
+            log.debug("mood \(self.scene.mood.rawValue, privacy: .public) -> \(mood.rawValue, privacy: .public)")
             scene.mood = mood
             scene.pose = 0
             startPoses()

@@ -16,11 +16,11 @@ enum Gallery {
             [20.0, 45, 70, 86, 97].map { Art.memory(percent: $0, level: .memory(percent: $0)) },
             [nil, 5, 25, 62, 82, 96, 100].map { Art.burst(percent: $0) },
         ] + Mood.allCases.map { mood in (0..<mood.poses).map { Art.mascot(mood, pose: $0) } }
-        try save(sheet(rows, scale: 6), to: url.appendingPathComponent("states.png"))
+        try save(sheet(rows, scale: 10), to: url.appendingPathComponent("states.png"))
     }
 
     private static func sheet(_ rows: [[Art.Picture]], scale: Double) -> CGImage? {
-        let cell = CGSize(width: 56 * scale, height: 36 * scale)
+        let cell = CGSize(width: 31 * scale, height: 21 * scale)
         let columns = rows.map(\.count).max() ?? 1
         let size = CGSize(width: cell.width * Double(columns), height: cell.height * Double(rows.count))
         guard let cg = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
@@ -30,7 +30,7 @@ enum Gallery {
         for (r, row) in rows.enumerated() {
             for (i, picture) in row.enumerated() {
                 guard let image = picture.image(scale: scale) else { continue }
-                cg.draw(image, in: CGRect(x: Double(i) * cell.width + 4 * scale, y: size.height - Double(r + 1) * cell.height + 2 * scale,
+                cg.draw(image, in: CGRect(x: Double(i) * cell.width + 2 * scale, y: size.height - Double(r + 1) * cell.height + 1.5 * scale,
                                           width: Double(image.width), height: Double(image.height)))
             }
         }

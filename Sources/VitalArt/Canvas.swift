@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// A small drawing surface: 32 points tall, y grows downwards, colors as hex.
+/// A small drawing surface: y grows downwards, colors as hex.
 struct Canvas {
     let cg: CGContext
 
@@ -8,6 +8,7 @@ struct Canvas {
         guard w > 0, h > 0 else { return }
         cg.setFillColor(.hex(color, alpha))
         let frame = CGRect(x: x, y: y, width: w, height: h)
+        // Plain rectangles are several times cheaper than paths, and most shapes are plain.
         if radius > 0 {
             let r = min(radius, w / 2, h / 2)
             cg.addPath(CGPath(roundedRect: frame, cornerWidth: r, cornerHeight: r, transform: nil))
@@ -15,13 +16,6 @@ struct Canvas {
         } else {
             cg.fill(frame)
         }
-    }
-
-    func frame(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ color: UInt32, width: Double, radius: Double) {
-        cg.setStrokeColor(.hex(color))
-        cg.setLineWidth(width)
-        cg.addPath(CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerWidth: radius, cornerHeight: radius, transform: nil))
-        cg.strokePath()
     }
 
     func circle(_ x: Double, _ y: Double, _ r: Double, _ color: UInt32, _ alpha: Double = 1) {
