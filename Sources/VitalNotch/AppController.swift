@@ -29,7 +29,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private var history = History()
     private var swapMinuteAgo: (at: Date, bytes: UInt64)?
     private var swapIsGrowing = false
-    private var limits: [UsageLimit.Window: UsageLimit] = AppController.savedLimits()
+    private var usage = UsageLedger(AppController.savedLimits())
     private let detail = DetailController()
     /// Permission requests that Claude Code is still holding open for an answer from here.
     private var questions: [UUID: Question] = [:]
@@ -95,7 +95,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     private func checkSessions() {
         let now = Date()
-        scene.weekPercent = limits[.week].map { $0.percent(at: now).rounded() }
+        scene.weekPercent = usage.limits[.week].map { $0.percent(at: now).rounded() }
         if !board.waiting.isEmpty {
             board.clearRequests { session, request in
                 request.tool == "Bash" && request.detail.map { ProcessProbe.isRunning($0, under: session.pid) } == true
@@ -114,8 +114,13 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private func receive(_ event: HookEvent, _ question: Question?) {
         log.debug("event \(event.name, privacy: .public) \(event.tool ?? "", privacy: .public) pid \(event.pid) session \(event.sessionID.prefix(8), privacy: .public)")
         if let question, !ProcessProbe.isInteractive(event.pid) { return question.passToTerminal() }
-        update(.week, with: event.week)
-        update(.fiveHours, with: event.fiveHours)
+        if let week = event.week {
+            log.debug("usage \(week.percent) resets \(week.resetsAt.timeIntervalSince1970) session \(event.sessionID.prefix(8), privacy: .public)")
+        }
+        if usage.apply(event, at: Date()) {
+            Self.save(usage.limits)
+            scene.weekPercent = usage.limits[.week].map { $0.percent(at: Date()).rounded() }
+        }
         board.apply(event, at: Date())
         if let question {
             guard let id = board.sessions[event.sessionID]?.requests.last?.id else { return question.passToTerminal() }
@@ -127,15 +132,6 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             }
         }
         updateMood()
-    }
-
-    private func update(_ window: UsageLimit.Window, with usage: UsageLimit?) {
-        guard let usage else { return }
-        let merged = limits[window]?.merged(with: usage) ?? usage
-        guard merged != limits[window] else { return }
-        limits[window] = merged
-        Self.save(limits)
-        if window == .week { scene.weekPercent = merged.percent(at: Date()).rounded() }
     }
 
     /// Drops questions that were answered somewhere else, and announces new ones.
@@ -173,8 +169,8 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             s.history = history
             s.memory = memorySample
             s.swapIsGrowing = swapIsGrowing
-            s.week = limits[.week]
-            s.fiveHours = limits[.fiveHours]
+            s.week = usage.limits[.week]
+            s.fiveHours = usage.limits[.fiveHours]
             s.board = board
             s.answerable = Set(questions.filter { $0.value.isOpen }.keys)
             s.isConnected = Self.isConnected()

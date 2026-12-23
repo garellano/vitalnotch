@@ -193,7 +193,7 @@ public enum Story {
         case .spent: (detail.title, detail.tone) = ("Nothing left until \(moment(week.resetsAt, from: s.now))", .critical)
         case .runsOut(let end): (detail.title, detail.tone) = ("At this pace, you run out \(roughly(end, from: s.now))", max(tone, .caution))
         case .lasts: detail.title = "At this pace, it lasts the week"
-        case .tooEarly: detail.title = "The week has just started"
+        case .tooEarly: detail.title = week.restartedAt == nil ? "The week has just started" : "Your limit was reset this week"
         }
         let elapsed = week.elapsed(at: s.now, .week) * 100
         let reset = s.now < week.resetsAt

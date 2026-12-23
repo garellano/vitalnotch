@@ -21,6 +21,8 @@ public struct HookEvent: Equatable, Sendable {
     public var notificationType: String?
     public var week: UsageLimit?
     public var fiveHours: UsageLimit?
+    /// Milliseconds that the session has spent waiting for replies.
+    public var apiTime: Double?
 
     public init(name: String, sessionID: String, pid: Int32 = 0, jobID: String? = nil, hostBundleID: String? = nil, agentID: String? = nil,
                 cwd: String? = nil, tool: String? = nil, detail: String? = nil, notificationType: String? = nil,
@@ -55,6 +57,7 @@ public struct HookEvent: Equatable, Sendable {
             notificationType: body["notification_type"] as? String,
             week: UsageLimit(statusLine: body, .week), fiveHours: UsageLimit(statusLine: body, .fiveHours)
         )
+        apiTime = (body["cost"] as? [String: Any])?["total_api_duration_ms"] as? Double
         if let input { describe(input) } else { isComplete = body["tool_input"] == nil }
     }
 

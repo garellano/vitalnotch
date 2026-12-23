@@ -25,6 +25,33 @@ func rejectsBrokenMessages(text: String) {
     #expect(HookEvent(message: Data(text.utf8)) == nil)
 }
 
+@Test func aResetInTheMiddleOfTheWeekIsNoticed() {
+    let now = Date(timeIntervalSince1970: 1_900_000), week = Date(timeIntervalSince1970: 2_000_000)
+    func reading(_ session: String, _ percent: Double, _ apiTime: Double?) -> HookEvent {
+        var event = HookEvent(name: "StatusLine", sessionID: session, week: .init(percent: percent, resetsAt: week))
+        event.apiTime = apiTime
+        return event
+    }
+    var ledger = UsageLedger([.week: .init(percent: 98, resetsAt: week)])
+    func apply(_ event: HookEvent) -> Double? {
+        _ = ledger.apply(event, at: now)
+        return ledger.limits[.week]?.percent
+    }
+    #expect(apply(reading("busy", 0, 100)) == 98, "the first number of a session may be old")
+    #expect(apply(reading("busy", 0, 100)) == 98, "repeated")
+    #expect(apply(reading("busy", 0, 250)) == 0, "a new reply says so")
+    #expect(ledger.limits[.week]?.restartedAt == now)
+    #expect(apply(reading("busy", 9, 300)) == 9)
+    #expect(apply(reading("busy", 7, 350)) == 9, "replies that overlap")
+    #expect(ledger.limits[.week]?.restartedAt == now)
+
+    var idle = UsageLedger([.week: .init(percent: 97, resetsAt: week)])
+    _ = idle.apply(reading("idle", 98, 500), at: now)
+    _ = idle.apply(reading("busy", 98, 100), at: now)
+    _ = idle.apply(reading("busy", 1, 200), at: now)
+    #expect(!idle.apply(reading("idle", 98, 500), at: now) && idle.limits[.week]?.percent == 1, "an idle session does not bring the old number back")
+}
+
 @Test func usageKeepsTheFreshestNumber() {
     let week = Date(timeIntervalSince1970: 2_000_000), next = week + 7 * 86_400
     let current = UsageLimit(percent: 62, resetsAt: week)

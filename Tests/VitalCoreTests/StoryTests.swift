@@ -164,6 +164,18 @@ private extension Detail {
         #expect(week(96, elapsed: 1.1).outlook(at: now, .week) == .tooEarly, "an old week says nothing about the new one")
     }
 
+    /// 20% in half a day is a fast pace, even if most of the week went by before the reset.
+    @Test func aResetStartsThePaceAgain() {
+        var limit = week(20, elapsed: 0.6)
+        #expect(limit.outlook(at: now, .week) == .lasts)
+        limit.restartedAt = now.addingTimeInterval(-0.5 * 86_400)
+        #expect(limit.outlook(at: now, .week) == .tooEarly)
+        limit.restartedAt = now.addingTimeInterval(-86_400)
+        limit.percent = 40
+        guard case .runsOut(let end) = limit.outlook(at: now, .week) else { return #expect(Bool(false)) }
+        #expect(abs(end.timeIntervalSince(now) - 1.5 * 86_400) < 1)
+    }
+
     @Test func saysItInWords() {
         var s = Snapshot(now: now)
         s.week = week(78, elapsed: 0.71)

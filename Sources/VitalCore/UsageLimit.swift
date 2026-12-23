@@ -14,10 +14,13 @@ public struct UsageLimit: Codable, Equatable, Sendable {
 
     public var percent: Double
     public var resetsAt: Date
+    /// Set when the limit was given back in the middle of a window, so the pace counts from there.
+    public var restartedAt: Date?
 
-    public init(percent: Double, resetsAt: Date) {
+    public init(percent: Double, resetsAt: Date, restartedAt: Date? = nil) {
         self.percent = percent
         self.resetsAt = resetsAt
+        self.restartedAt = restartedAt
     }
 
     init?(statusLine body: [String: Any], _ window: Window) {
@@ -28,12 +31,15 @@ public struct UsageLimit: Codable, Equatable, Sendable {
         self.init(percent: min(100, max(0, percent)), resetsAt: Date(timeIntervalSince1970: resets))
     }
 
-    /// An idle session keeps repeating the numbers of its last reply. Usage only grows within a
-    /// window, so the highest value of the newest window is the current one.
-    public func merged(with other: UsageLimit) -> UsageLimit {
-        let sameWindow = abs(other.resetsAt.timeIntervalSince(resetsAt)) < 3600
-        if sameWindow { return other.percent >= percent ? other : self }
-        return other.resetsAt > resetsAt ? other : self
+    /// Replies can overlap, so a slightly lower number is just an older one.
+    static let overlap = 5.0
+
+    /// Usage grows within a window, so the highest value of the newest window is the current one.
+    /// The exception is a reset by Anthropic: a big drop, believed only from a reply that just came in.
+    public func merged(with other: UsageLimit, isFresh: Bool = false, at now: Date = Date()) -> UsageLimit {
+        guard abs(other.resetsAt.timeIntervalSince(resetsAt)) < 3600 else { return other.resetsAt > resetsAt ? other : self }
+        if other.percent >= percent { return .init(percent: other.percent, resetsAt: other.resetsAt, restartedAt: restartedAt) }
+        return isFresh && percent - other.percent > Self.overlap ? .init(percent: other.percent, resetsAt: other.resetsAt, restartedAt: now) : self
     }
 
     /// Once the window resets the old number is wrong, and the new one starts at zero.
@@ -45,12 +51,38 @@ public struct UsageLimit: Codable, Equatable, Sendable {
     }
 
     public func outlook(at now: Date, _ window: Window) -> Outlook {
-        let used = percent(at: now), elapsed = elapsed(at: now, window)
+        let used = percent(at: now)
+        let elapsed = restartedAt.map { max(0, now.timeIntervalSince($0) / window.length) } ?? elapsed(at: now, window)
         if used >= 100 { return .spent }
         // The first day of a week says little about the rest of it.
         if now >= resetsAt || elapsed < 0.14 || used < 1 { return .tooEarly }
         let secondsPerPercent = elapsed * window.length / used
         let end = now.addingTimeInterval((100 - used) * secondsPerPercent)
         return end < resetsAt ? .runsOut(end) : .lasts
+    }
+}
+
+/// Turns what every session reports into one number for each window.
+public struct UsageLedger: Sendable {
+    public private(set) var limits: [UsageLimit.Window: UsageLimit]
+    /// How long each session has waited for replies so far. It moves only when a new one arrives.
+    private var apiTime: [String: Double] = [:]
+
+    public init(_ limits: [UsageLimit.Window: UsageLimit] = [:]) { self.limits = limits }
+
+    /// Says whether anything changed.
+    public mutating func apply(_ event: HookEvent, at now: Date) -> Bool {
+        if event.name == "SessionEnd" { apiTime[event.sessionID] = nil }
+        guard event.week != nil || event.fiveHours != nil else { return false }
+        let before = apiTime[event.sessionID], isFresh = before != nil && event.apiTime != nil && before != event.apiTime
+        apiTime[event.sessionID] = event.apiTime
+        // An idle session keeps repeating the numbers of its last reply.
+        if before != nil, !isFresh { return false }
+        let old = limits
+        for (window, new) in [(UsageLimit.Window.week, event.week), (.fiveHours, event.fiveHours)] {
+            guard let new else { continue }
+            limits[window] = limits[window]?.merged(with: new, isFresh: isFresh, at: now) ?? new
+        }
+        return limits != old
     }
 }
