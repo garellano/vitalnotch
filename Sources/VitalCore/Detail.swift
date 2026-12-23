@@ -51,7 +51,8 @@ public struct Detail: Equatable, Sendable {
 
     public enum Block: Equatable, Sendable {
         case text(String)
-        case code(String)
+        /// One box each. They scroll together when they are long.
+        case code([String])
         case bar([Segment])
         case cores(CPUSampler.Sample, history: [Double?])
         case meter(name: String, note: String, percent: Double, tone: Tone, mark: Double?)

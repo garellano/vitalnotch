@@ -16,9 +16,8 @@ public struct HookEvent: Equatable, Sendable {
     public var detail: String?
     /// The rest of the tool input, one `key: value` each. It can change what an approval means.
     public var extras: [String] = []
-    /// False when some of the input is too long to list in `extras`, such as the text of an edit.
+    /// False when some of the input cannot be shown truthfully, so nobody could know what they approve.
     public var isComplete = true
-    static let longestExtra = 500
     public var notificationType: String?
     public var week: UsageLimit?
     public var fiveHours: UsageLimit?
@@ -70,8 +69,8 @@ public struct HookEvent: Equatable, Sendable {
         for key in input.keys.sorted() where !isBash || !["command", "description", "timeout"].contains(key) {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
                 CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
-            }
-            guard let text, text.count <= Self.longestExtra, !key.contains(where: \.isNewline) else {
+            } ?? Self.json(input[key])
+            guard let text, !key.contains(where: \.isNewline) else {
                 isComplete = false
                 continue
             }
@@ -79,6 +78,14 @@ public struct HookEvent: Equatable, Sendable {
             if name.hasPrefix("Permission"), ["file_path", "notebook_path", "path"].contains(key) { follow(text, key) }
         }
         if isBash, detail == nil { isComplete = false }
+    }
+
+    /// For lists and objects. Without the check, a number that JSON cannot write would crash the app.
+    private static func json(_ value: Any?) -> String? {
+        if value is NSNull { return "null" }
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// A project can bring a link with a harmless name that leads to a private file.
