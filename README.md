@@ -145,8 +145,9 @@ The first time you use **Go to session**, macOS may ask whether VitalNotch can c
 Claude Code keeps asking in the terminal at the same time, and the first answer wins. On top of that:
 
 - **Only this once.** There is no "always allow", so nothing is approved for later.
-- **You always see the whole command.** If it does not fit in the panel, "Allow once" is not offered and you read it in the session.
-- **No tricks.** Hidden characters are spelled out.
+- **You always see the whole request,** and the folder where it would run. If it does not fit in the panel, "Allow once"
+  is not offered and you read it in the session.
+- **No tricks.** Hidden characters are spelled out, and real line breaks are marked with `↵`.
 - **No accidents.** The buttons wake up after one second, and Return does nothing.
 - **It fails safe.** If VitalNotch is closed or crashes, the terminal works as if it had never been there.
 
@@ -155,7 +156,7 @@ VitalNotch never stops a process on your Mac. It has no button for that.
 ## Privacy
 
 - It never connects to the internet, and it has no telemetry.
-- Claude Code talks to it through a local socket that only your user can open.
+- Claude Code talks to it through a local socket that only your user can open. It answers nobody else.
 - Commands and prompts stay in memory. They are never saved or logged.
 - The only thing it saves is your usage percentage and when it resets.
 

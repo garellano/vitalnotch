@@ -37,7 +37,7 @@ enum Gallery {
         s.board.apply(HookEvent(name: "UserPromptSubmit", sessionID: "api", pid: 2, cwd: "/code/api/.claude/worktrees/login"), at: ago(45))
         s.board.apply(HookEvent(name: "Stop", sessionID: "docs", pid: 3, cwd: "/code/docs"), at: ago(190))
         if asking {
-            s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "blog", pid: 4, cwd: "/code/blog", tool: "Bash", detail: "npm run db:migrate"), at: ago(125))
+            s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "blog", pid: 4, cwd: NSHomeDirectory() + "/code/blog", tool: "Bash", detail: "npm run db:migrate"), at: ago(125))
             s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
         }
         s.census = Census(

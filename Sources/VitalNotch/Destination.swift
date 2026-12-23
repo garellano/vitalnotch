@@ -23,7 +23,10 @@ import VitalCore
             }
             return
         }
+        // The name comes from the environment of the session. A terminal in use is always running,
+        // so anything else is not where this session lives and must not be started.
         let host = session.hostBundleID ?? terminal
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: host).isEmpty else { return }
         guard host == ghostty, let tty = ProcessProbe.terminal(of: session.pid) else { return open(host) }
         script(focusInGhostty, tty) { open(host) }
     }

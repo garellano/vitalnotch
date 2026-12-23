@@ -16,13 +16,13 @@ public enum ProcessProbe {
     /// one of its requests open would hang a script that nobody is watching.
     public static func isInteractive(_ pid: Int32) -> Bool {
         guard terminal(of: pid) != nil else { return false }
-        return !runsAlone(arguments(of: pid))
+        return !runsAlone(arguments(of: pid, limit: .max))
     }
 
     /// Short options can be joined, as in `-cp`. Programs that drive Claude Code may only set a format,
     /// which exists for nothing else. A wrong guess is harmless: the terminal asks as always.
     static func runsAlone(_ arguments: [String]) -> Bool {
-        arguments.dropFirst().contains { argument in
+        arguments.isEmpty || arguments.dropFirst().contains { argument in
             if argument.hasPrefix("--") { return ["--print", "--input-format", "--output-format"].contains { argument == $0 || argument.hasPrefix($0 + "=") } }
             return argument.hasPrefix("-") && argument.contains("p") && argument.dropFirst().allSatisfy { $0.isASCII && $0.isLetter }
         }
@@ -55,18 +55,18 @@ public enum ProcessProbe {
     }
 
     /// The command line, without the environment that the kernel returns next to it.
-    public static func arguments(of pid: Int32) -> [String] {
-        rawArguments(of: pid).map(parse) ?? []
+    public static func arguments(of pid: Int32, limit: Int = 64) -> [String] {
+        rawArguments(of: pid).map { parse($0, limit: limit) } ?? []
     }
 
     /// Layout: argument count, executable path, padding zeros, arguments, environment.
-    static func parse(_ data: Data) -> [String] {
+    static func parse(_ data: Data, limit: Int = 64) -> [String] {
         let head = MemoryLayout<Int32>.size
         guard data.count > head else { return [] }
         let count = data.prefix(head).reversed().reduce(0) { $0 << 8 | Int($1) }
         var rest = data.dropFirst(head).drop { $0 != 0 }.drop { $0 == 0 }
         var arguments: [String] = []
-        while arguments.count < min(count, 64), !rest.isEmpty {
+        while arguments.count < min(count, limit), !rest.isEmpty {
             let argument = rest.prefix { $0 != 0 }
             arguments.append(String(decoding: argument, as: UTF8.self))
             rest = rest.dropFirst(argument.count + 1)

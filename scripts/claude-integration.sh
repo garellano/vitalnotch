@@ -25,8 +25,8 @@ command -v jq >/dev/null || die "jq is required"
 jq -e 'type == "object"' "$settings" >/dev/null || die "$settings is not valid JSON"
 
 without_hooks() {
-    jq '
-      def ours: (.command // "") | endswith("/vitalnotch-hook");
+    jq --arg hook "$hook" '
+      def ours: .command == $hook;
       if .hooks then
         .hooks |= (with_entries(.value |= (map(.hooks |= map(select(ours | not))) | map(select(.hooks | length > 0))))
                    | with_entries(select(.value | length > 0)))
@@ -62,13 +62,17 @@ with_tap() {
 }
 without_tap() { grep -vF "$marker" "$1"; }
 
-# Writes through the existing file, so permissions, extended attributes and symlinks survive.
+# Swaps the file in one step, so an interruption never leaves half of it. The copy keeps permissions
+# and extended attributes, and a symlink keeps pointing to the same file.
 replace() {
-    local target=$1 new=$2
+    local target=$1 new=$2 real backup
     if cmp -s "$target" "$new"; then echo "unchanged  $target"; return; fi
-    local backup="$target.vitalnotch-$(date +%Y%m%d-%H%M%S).bak"
+    backup="$target.vitalnotch-$(date +%Y%m%d-%H%M%S).bak"
+    real=$(realpath "$target")
     cp -p "$target" "$backup"
-    cat "$new" > "$target"
+    cp -p "$real" "$real.vitalnotch-new"
+    cat "$new" > "$real.vitalnotch-new"
+    mv -f "$real.vitalnotch-new" "$real"
     echo "updated    $target"
     echo "backup     $backup"
 }
@@ -108,7 +112,7 @@ uninstall)
     rm -f "$hook"
     ;;
 status)
-    count=$(jq '[.hooks // {} | .[][] | .hooks[] | select((.command // "") | endswith("/vitalnotch-hook"))] | length' "$settings")
+    count=$(jq --arg hook "$hook" '[.hooks // {} | .[][] | .hooks[] | select(.command == $hook)] | length' "$settings")
     echo "hooks installed: $count of 10"
     if [ -n "$script" ] && grep -qF "$marker" "$script"; then echo "weekly usage: connected"; else echo "weekly usage: not connected"; fi
     if [ -x "$hook" ]; then echo "helper: $hook"; else echo "helper: missing"; fi

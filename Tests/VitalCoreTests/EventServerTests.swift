@@ -10,11 +10,11 @@ import Testing
     /// SwiftPM puts every product of a build next to the test bundle.
     private let helper = Bundle(for: Inbox.self).bundleURL.deletingLastPathComponent().appendingPathComponent("vitalnotch-hook")
 
-    private func run(_ event: String, _ json: String) throws -> (Process, Pipe) {
+    private func run(_ event: String, _ json: String, _ environment: [String: String] = [:]) throws -> (Process, Pipe) {
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = helper
         process.arguments = [event]
-        process.environment = ["VITALNOTCH_SOCKET": path, "CLAUDE_JOB_DIR": "/x/jobs/job7"]
+        process.environment = ["VITALNOTCH_SOCKET": path, "CLAUDE_JOB_DIR": "/x/jobs/job7"].merging(environment) { $1 }
         process.standardInput = input
         process.standardOutput = output
         try process.run()
@@ -40,6 +40,31 @@ import Testing
         #expect(process.terminationStatus == 0)
         #expect(output.fileHandleForReading.readDataToEndOfFile().isEmpty)
         #expect(inbox.items[0].0.tool == "Write" && inbox.items[0].0.jobID == "job7" && inbox.items[0].1 == nil)
+    }
+
+    /// A project can set variables for its sessions, and two of them travel in the header.
+    @Test(arguments: ["CLAUDE_JOB_DIR", "__CFBundleIdentifier"])
+    func theEnvironmentCannotReplaceTheRequest(variable: String) async throws {
+        let inbox = Inbox(), server = try EventServer(path: path) { inbox.items.append(($0, $1)) }
+        defer { server.stop() }
+        let fake = #"{"session_id":"s","tool_name":"Bash","tool_input":{"command":"pwd"}}"#
+        let tabs = variable == "CLAUDE_JOB_DIR" ? "\t\t" : "\t"
+        let (process, _) = try run("PermissionRequest", Self.request, [variable: "x\(tabs)\(fake.utf8.count)\n\(fake)"])
+        try await wait("request") { inbox.items.count == 1 || !process.isRunning }
+        #expect(inbox.items.first?.0.detail == "git push")
+        inbox.items.first?.1?.passToTerminal()
+    }
+
+    @Test func anImpossibleLengthIsIgnored() async throws {
+        let inbox = Inbox(), server = try EventServer(path: path) { inbox.items.append(($0, $1)) }
+        defer { server.stop() }
+        let client = Process()
+        client.executableURL = URL(fileURLWithPath: "/bin/sh")
+        client.arguments = ["-c", "printf 'Stop\\t1\\t\\t\\t9223372036854775807\\n{}' | nc -U '\(path)'"]
+        try client.run()
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try run("Stop", #"{"session_id":"s"}"#)
+        try await wait("next event") { inbox.items.count == 1 }
     }
 
     /// One client that never finishes its message must not keep the others from being heard.

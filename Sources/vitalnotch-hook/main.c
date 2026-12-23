@@ -4,8 +4,8 @@
 // never get in the way: plain C, no JSON parsing, short timeouts, always exit code 0.
 //
 // Only PermissionRequest waits for an answer. Claude Code shows its own prompt in the terminal
-// at the same time, and the first answer wins. The app may reply with a decision, which goes to
-// stdout, or just hang up. If it is closed or crashes the connection drops and this exits.
+// at the same time, and the first answer wins. The app may reply "allow" or "deny", or just hang
+// up. If it is closed or crashes the connection drops and this exits.
 //
 // Message: event \t parent pid \t job id \t bundle id \t body length \n body
 //
@@ -39,7 +39,10 @@ static int connect_to_app(void) {
     struct timeval timeout = {.tv_usec = 200 * 1000};
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof timeout);
-    if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0) {
+    // A project can change HOME for its sessions, so make sure that this user owns the other end.
+    uid_t uid;
+    gid_t gid;
+    if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0 || getpeereid(fd, &uid, &gid) != 0 || uid != getuid()) {
         close(fd);
         return -1;
     }
@@ -54,6 +57,23 @@ static int send_all(int fd, const char *data, size_t length) {
         length -= (size_t)sent;
     }
     return 0;
+}
+
+// The environment can come from a project. A tab or a line break in it would forge the header.
+static const char *plain(const char *text) {
+    if (!text) return "";
+    for (const char *c = text; *c; c++)
+        if ((unsigned char)*c < 0x20) return "";
+    return text;
+}
+
+// The only two things this can ever say. Nothing that arrives here can allow more than one request.
+static void print_decision(const char *reply, size_t length) {
+    const char *decision = NULL;
+    if (length == 5 && memcmp(reply, "allow", 5) == 0) decision = "{\"behavior\":\"allow\"}";
+    if (length == 4 && memcmp(reply, "deny", 4) == 0)
+        decision = "{\"behavior\":\"deny\",\"message\":\"The user denied this request from VitalNotch.\"}";
+    if (decision) printf("{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":%s}}", decision);
 }
 
 int main(int argc, char **argv) {
@@ -77,18 +97,18 @@ int main(int argc, char **argv) {
 
     int fd = connect_to_app();
     if (fd < 0) return 0;
-    const char *bundle = getenv("__CFBundleIdentifier");
-    const char *job = getenv("CLAUDE_JOB_DIR"); // set in background sessions, ends in the job id
-    if (job && strrchr(job, '/')) job = strrchr(job, '/') + 1;
+    const char *bundle = plain(getenv("__CFBundleIdentifier"));
+    const char *job = plain(getenv("CLAUDE_JOB_DIR")); // set in background sessions, ends in the job id
+    if (strrchr(job, '/')) job = strrchr(job, '/') + 1;
     char header[512];
-    int n = snprintf(header, sizeof header, "%s\t%d\t%s\t%s\t%zu\n", argv[1], (int)getppid(), job ? job : "",
-                     bundle ? bundle : "", length);
+    int n = snprintf(header, sizeof header, "%s\t%d\t%s\t%s\t%zu\n", argv[1], (int)getppid(), job, bundle, length);
     if (n > 0 && (size_t)n < sizeof header && send_all(fd, header, (size_t)n) == 0 && send_all(fd, body, length) == 0 &&
         strcmp(argv[1], "PermissionRequest") == 0) {
-        size_t reply = 0;
+        char reply[16];
+        size_t size = 0;
         ssize_t got;
-        while (reply < MAX_BODY && (got = read(fd, body + reply, MAX_BODY - reply)) > 0) reply += (size_t)got;
-        fwrite(body, 1, reply, stdout);
+        while (size < sizeof reply && (got = read(fd, reply + size, sizeof reply - size)) > 0) size += (size_t)got;
+        print_decision(reply, size);
     }
     close(fd);
     return 0;

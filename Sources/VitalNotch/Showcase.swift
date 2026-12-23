@@ -72,7 +72,7 @@ import VitalCore
         let asking = Gallery.sample(), calm = Gallery.sample(asking: false)
         var answered = asking
         answered.board.resolve(asking.board.waiting[0].requests[0].id)
-        let allow = CGPoint(x: Shot.panelX + 62, y: Shot.panelY + 122)
+        let allow = CGPoint(x: Shot.panelX + 62, y: Shot.panelY + 138)
         func picture(_ x: Double) -> CGPoint { CGPoint(x: Shot.notchX + x, y: Shot.bezel + 20) }
 
         play(.sleeping, cpu: 9, memory: 46, poses: 2, 0.8, say: "Your Mac at a glance, around the notch")

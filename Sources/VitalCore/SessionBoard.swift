@@ -16,6 +16,8 @@ public struct SessionBoard: Sendable {
         public var detail: String?
         public var extras: [String] = []
         public var isComplete = true
+        /// Where it would run. The same command does different things in different folders.
+        public var folder: String?
         public var askedAt: Date
         /// Asks for an answer in words, which only the session itself can take.
         public var isQuestion: Bool { tool.map(SessionBoard.questionTools.contains) ?? false }
@@ -89,7 +91,7 @@ public struct SessionBoard: Sendable {
 
     private func updateRequests(_ session: inout Session, _ event: HookEvent, _ now: Date) {
         let request = Request(agentID: event.agentID, tool: event.tool, detail: event.detail, extras: event.extras,
-                              isComplete: event.isComplete, askedAt: now)
+                              isComplete: event.isComplete, folder: event.cwd, askedAt: now)
         switch event.name {
         case "PermissionRequest":
             session.requests.append(request)
@@ -159,10 +161,10 @@ public struct SessionBoard: Sendable {
     /// `…/vitalnotch/.claude/worktrees/fix-login` reads better as `vitalnotch`.
     static func projectName(_ path: String) -> String {
         let root = path.range(of: worktrees).map { String(path[..<$0.lowerBound]) } ?? path
-        return URL(fileURLWithPath: root).lastPathComponent
+        return Story.name(URL(fileURLWithPath: root).lastPathComponent)
     }
 
     static func worktreeName(_ path: String) -> String? {
-        path.range(of: worktrees).flatMap { path[$0.upperBound...].split(separator: "/").first.map(String.init) }
+        path.range(of: worktrees).flatMap { path[$0.upperBound...].split(separator: "/").first.map { Story.name(String($0)) } }
     }
 }

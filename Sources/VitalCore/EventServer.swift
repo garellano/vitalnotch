@@ -88,7 +88,7 @@ public final class EventServer: Sendable {
             data.append(contentsOf: chunk[0..<count])
             if needed == nil, let newline = data.firstIndex(of: 0x0A) {
                 let last = data[..<newline].split(separator: 0x09, omittingEmptySubsequences: false).last ?? Data()
-                guard let length = String(data: last, encoding: .utf8).flatMap(Int.init), length >= 0 else { return nil }
+                guard let length = String(data: last, encoding: .utf8).flatMap(Int.init), (0...maxMessage).contains(length) else { return nil }
                 needed = newline + 1 + length
             }
         }
@@ -126,15 +126,10 @@ public final class EventServer: Sendable {
 
     public var isOpen: Bool { fd >= 0 }
 
-    /// Answers this one request. It never sends permission rules, so nothing is allowed for later.
+    /// Answers this one request. The helper knows only these two words, so nothing is allowed for later.
     public func answer(_ decision: Decision) {
         guard isOpen else { return }
-        var body: [String: Any] = ["behavior": decision.rawValue]
-        if decision == .deny { body["message"] = "The user denied this request from VitalNotch." }
-        let output = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": body] as [String: Any]]
-        if let data = try? JSONSerialization.data(withJSONObject: output) {
-            data.withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
-        }
+        Data(decision.rawValue.utf8).withUnsafeBytes { _ = write(fd, $0.baseAddress, $0.count) }
         finish()
     }
 

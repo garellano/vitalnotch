@@ -137,11 +137,18 @@ public enum Story {
         guard !request.isQuestion, request.tool != nil else {
             return [.text("\(wait) for your answer"), .buttons([.init(title: go.title, action: go.action, isPrimary: true)])]
         }
-        let code = visible(request.detail ?? ""), lines = wrappedLines(code)
-        let canShowAll = request.isComplete && lines <= codeLines
-        var blocks: [Detail.Block] = [.text("\(wait) for permission to use \(visible(request.tool ?? "a tool"))")]
+        // Without a mark, a new line looks like the rest of a long one, such as a comment.
+        let code = visible(request.detail ?? "").replacingOccurrences(of: "\n", with: "↵\n"), lines = wrappedLines(code)
+        var room = codeLines - lines
+        let extras = request.extras.map(visible).prefix { extra in
+            room -= wrappedLines(extra)
+            return room >= 0
+        }
+        let canShowAll = request.isComplete && lines <= codeLines && extras.count == request.extras.count
+        let folder = request.folder.map { "\nin \(name(($0 as NSString).abbreviatingWithTildeInPath))" } ?? ""
+        var blocks: [Detail.Block] = [.text("\(wait) for permission to use \(name(request.tool ?? "a tool"))\(folder)")]
         if !code.isEmpty { blocks.append(.code(lines <= codeLines ? code : cut(code))) }
-        if !request.extras.isEmpty { blocks.append(.text(request.extras.map(visible).joined(separator: "\n"))) }
+        if !extras.isEmpty { blocks.append(.text(extras.joined(separator: "\n"))) }
         if !canShowAll { blocks.append(.text("There is more to it than fits here. Read it in the session before you allow it.")) }
         var buttons: [Detail.Button] = []
         if s.answerable.contains(request.id) {
@@ -326,6 +333,9 @@ public enum Story {
         }
         return String(result)
     }
+
+    /// For names, which never have a reason to contain a line break.
+    static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵") }
 
     static func wrappedLines(_ text: String) -> Int {
         text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + codeColumns - 1) / codeColumns) }

@@ -70,7 +70,7 @@ public struct HookEvent: Equatable, Sendable {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
                 CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
             }
-            if let text, text.count <= 80, !text.contains(where: \.isNewline) {
+            if let text, text.count <= 80, !(key + text).contains(where: \.isNewline) {
                 extras.append("\(key): \(text)")
             } else {
                 isComplete = false

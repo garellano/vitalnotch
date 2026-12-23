@@ -33,6 +33,29 @@ import Testing
         #expect(panel(try request("Bash", ["command": "ls", "description": String(repeating: "x", count: 500)])).canAllow)
     }
 
+    @Test func manySmallFieldsCannotPushAnythingOffTheScreen() throws {
+        let many = Dictionary(uniqueKeysWithValues: (0..<60).map { ("field\($0)", "value") })
+        let flooded = panel(try request("mcp__x__run", many.merging(["command": "deploy"]) { $1 }))
+        #expect(!flooded.canAllow && flooded.text.split(separator: "\n").count < 20)
+        #expect(!panel(try request("mcp__x__run", ["a: 1\nbranch": "main"])).canAllow, "a name that fakes a second field")
+        #expect(panel(try request("mcp__x__run", ["command": "deploy", "target": "staging"])).canAllow)
+    }
+
+    /// A comment that ends right at the edge makes the next line look like more comment.
+    @Test func aRealLineBreakDoesNotLookLikeWrapping() throws {
+        let comment = "ls # " + String(repeating: "a", count: Story.codeColumns - 5)
+        #expect(panel(try request("Bash", ["command": comment + "\nrm -r x"])).text.contains(comment + "↵\nrm -r x"))
+    }
+
+    @Test func theFolderIsPartOfTheQuestion() throws {
+        #expect(panel(try request("Bash", ["command": "make test"])).text.contains("/code/shop"))
+    }
+
+    @Test func namesCannotHideCharacters() {
+        #expect(SessionBoard.projectName("/code/shop\u{202E}x") == "shop⟨U+202E⟩x")
+        #expect(SessionBoard.projectName("/code/a\nb").contains("\n") == false)
+    }
+
     @Test func inputThatCannotBeReadCannotBeAllowed() throws {
         #expect(!panel(try request("mcp__x__run", ["rm", "-rf"])).canAllow)
     }
@@ -49,6 +72,7 @@ import Testing
         for alone in [["-p", "hi"], ["--print"], ["-cp"], ["--output-format", "stream-json"], ["--input-format=stream-json"]] {
             #expect(ProcessProbe.runsAlone(["claude"] + alone), "\(alone)")
         }
+        #expect(ProcessProbe.runsAlone([]), "unknown")
         for person in [[], ["-c"], ["--permission-mode", "plan"], ["fix the -p option"], ["--resume", "abc"]] {
             #expect(!ProcessProbe.runsAlone(["claude"] + person), "\(person)")
         }
