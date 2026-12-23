@@ -188,3 +188,7 @@ Run the tests with `swift test`. The app itself, `dist/VitalNotch.app/Contents/M
 
 The app stays light because it redraws a picture only when its value changes, reads the vitals every 2 seconds (5 on
 battery), and counts processes only while a panel is open. The figures above were measured on an M2 Max.
+
+## License
+
+[MIT](LICENSE)
