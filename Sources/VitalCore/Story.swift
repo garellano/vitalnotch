@@ -311,10 +311,17 @@ public enum Story {
     static func visible(_ text: String) -> String {
         var result = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {
-            switch scalar.properties.generalCategory {
-            case .control where scalar != "\n" && scalar != "\t", .format, .lineSeparator, .paragraphSeparator:
+            let isHidden = switch scalar.properties.generalCategory {
+            case .control: scalar != "\n" && scalar != "\t"
+            case .format, .lineSeparator, .paragraphSeparator, .unassigned, .privateUse: true
+            case .spaceSeparator: scalar != " "
+            // Fillers and variation selectors, and the empty Braille pattern, which has a category of its own.
+            default: scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}"
+            }
+            if isHidden {
                 result.append(contentsOf: "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars)
-            default: result.append(scalar)
+            } else {
+                result.append(scalar)
             }
         }
         return String(result)

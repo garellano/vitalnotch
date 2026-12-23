@@ -7,11 +7,12 @@ public final class EventServer: Sendable {
     public enum Failure: Error { case alreadyRunning, socket(Int32) }
 
     public static var defaultPath: String {
-        ProcessInfo.processInfo.environment["VITALNOTCH_SOCKET"]
-            ?? NSHomeDirectory() + "/Library/Application Support/VitalNotch/events.sock"
+        NSHomeDirectory() + "/Library/Application Support/VitalNotch/events.sock"
     }
 
     private static let maxMessage = 1_100_000
+    /// The helper sends everything at once. Clients take turns, so a slow one would silence the rest.
+    private static let patience: Duration = .milliseconds(500)
     private let source: any DispatchSourceRead
     private let path: String
 
@@ -78,11 +79,12 @@ public final class EventServer: Sendable {
         _ = fcntl(fd, F_SETFL, 0)
         var timeout = timeval(tv_sec: 0, tv_usec: 300_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        let deadline = ContinuousClock.now + patience
         var data = Data(), needed: Int?
         var chunk = [UInt8](repeating: 0, count: 16_384)
         while needed.map({ data.count < $0 }) ?? true {
             let count = read(fd, &chunk, chunk.count)
-            guard count > 0, data.count + count <= maxMessage else { return nil }
+            guard count > 0, data.count + count <= maxMessage, ContinuousClock.now < deadline else { return nil }
             data.append(contentsOf: chunk[0..<count])
             if needed == nil, let newline = data.firstIndex(of: 0x0A) {
                 let last = data[..<newline].split(separator: 0x09, omittingEmptySubsequences: false).last ?? Data()

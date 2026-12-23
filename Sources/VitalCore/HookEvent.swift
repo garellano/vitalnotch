@@ -55,7 +55,7 @@ public struct HookEvent: Equatable, Sendable {
             notificationType: body["notification_type"] as? String,
             week: UsageLimit(statusLine: body, .week), fiveHours: UsageLimit(statusLine: body, .fiveHours)
         )
-        if let input { describe(input) }
+        if let input { describe(input) } else { isComplete = body["tool_input"] == nil }
     }
 
     private mutating func describe(_ input: [String: Any]) {
@@ -63,8 +63,10 @@ public struct HookEvent: Equatable, Sendable {
             (input[$0] as? String)?.isEmpty == false
         }
         detail = main.flatMap { input[$0] as? String }
-        // Claude's own summary and the time limit do not change what gets approved.
-        for key in input.keys.sorted() where key != main && key != "description" && key != "timeout" {
+        // Bash has a summary by Claude and a time limit, which do not change what gets approved.
+        // In any other tool the same names can carry real content.
+        let harmless: Set = tool == "Bash" ? ["description", "timeout"] : []
+        for key in input.keys.sorted() where key != main && !harmless.contains(key) {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
                 CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
             }

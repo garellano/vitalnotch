@@ -23,7 +23,11 @@
 
 static int connect_to_app(void) {
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
+#ifdef VITALNOTCH_TESTING
     const char *path = getenv("VITALNOTCH_SOCKET");
+#else
+    const char *path = NULL; // whoever owns the socket answers permission requests, so releases use one place
+#endif
     const char *home = getenv("HOME");
     int n = path ? snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path)
                  : snprintf(addr.sun_path, sizeof addr.sun_path,

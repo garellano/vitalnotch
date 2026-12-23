@@ -42,6 +42,20 @@ import Testing
         #expect(inbox.items[0].0.tool == "Write" && inbox.items[0].0.jobID == "job7" && inbox.items[0].1 == nil)
     }
 
+    /// One client that never finishes its message must not keep the others from being heard.
+    @Test func aSlowClientCannotBlockTheRest() async throws {
+        let inbox = Inbox(), server = try EventServer(path: path) { inbox.items.append(($0, $1)) }
+        defer { server.stop() }
+        let slow = Process()
+        slow.executableURL = URL(fileURLWithPath: "/bin/sh")
+        slow.arguments = ["-c", "while :; do printf x; sleep 0.1; done | nc -U '\(path)'"]
+        try slow.run()
+        defer { slow.terminate() }
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try run("Stop", #"{"session_id":"s"}"#)
+        try await wait("event behind a slow client") { inbox.items.count == 1 }
+    }
+
     @Test(arguments: [Question.Decision.allow, .deny])
     func answersAPermissionRequestOnce(decision: Question.Decision) async throws {
         let inbox = Inbox(), server = try EventServer(path: path) { inbox.items.append(($0, $1)) }

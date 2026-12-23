@@ -27,6 +27,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>NSAppleEventsUsageDescription</key><string>VitalNotch uses this to bring the terminal tab of a Claude session to the front.</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app/Contents/Helpers/vitalnotch-hook"
-codesign --force --sign - "$app"
+# The hardened runtime keeps other programs from loading code into the app and borrowing its
+# permission to control the terminal. Asking for that permission then needs an entitlement.
+codesign --force --options runtime --sign - "$app/Contents/Helpers/vitalnotch-hook"
+codesign --force --options runtime --entitlements scripts/VitalNotch.entitlements --sign - "$app"
 echo "Built $app"

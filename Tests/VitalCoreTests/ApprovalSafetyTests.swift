@@ -1,0 +1,60 @@
+import Foundation
+import Testing
+@testable import VitalCore
+
+/// Text that Claude was tricked into proposing must not look like something else, or like nothing.
+@Suite struct ApprovalSafetyTests {
+    private func request(_ tool: String, _ input: Any) throws -> HookEvent {
+        let body = try JSONSerialization.data(withJSONObject: ["session_id": "s", "cwd": "/code/shop", "tool_name": tool, "tool_input": input])
+        return try #require(HookEvent(message: Data("PermissionRequest\t1\t\t\t\(body.count)\n".utf8) + body))
+    }
+
+    private func panel(_ event: HookEvent) -> (text: String, canAllow: Bool) {
+        var s = Snapshot(now: Date())
+        s.board.apply(event, at: s.now)
+        s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        s.isArmed = true
+        var text = "", canAllow = false
+        for block in Story.tell(.sessions, s).blocks {
+            switch block {
+            case .text(let line), .code(let line): text += line + "\n"
+            case .buttons(let buttons): canAllow = canAllow || buttons.contains { $0.title == "Allow once" }
+            default: break
+            }
+        }
+        return (text, canAllow)
+    }
+
+    @Test func onlyBashMayLeaveItsDescriptionOut() throws {
+        let issue = panel(try request("mcp__tracker__create_issue", ["url": "https://example.com/1", "description": "the secret plan", "timeout": 5]))
+        #expect(issue.text.contains("the secret plan") && issue.text.contains("timeout: 5"), "an MCP tool sends its description somewhere")
+        let long = panel(try request("mcp__tracker__create_issue", ["url": "https://example.com/1", "description": String(repeating: "x", count: 500)]))
+        #expect(!long.canAllow)
+        #expect(panel(try request("Bash", ["command": "ls", "description": String(repeating: "x", count: 500)])).canAllow)
+    }
+
+    @Test func inputThatCannotBeReadCannotBeAllowed() throws {
+        #expect(!panel(try request("mcp__x__run", ["rm", "-rf"])).canAllow)
+    }
+
+    /// Fillers and variation selectors are letters or marks to Unicode, but they print nothing.
+    @Test(arguments: [0x3164, 0x115F, 0xFFA0, 0x2800, 0xFE0F, 0xE0101, 0x00A0, 0x3000, 0x200B, 0x202E, 0x034F, 0x7, 0xE0041])
+    func invisibleCharactersAreSpelledOut(code: UInt32) throws {
+        let hidden = String(Character(try #require(UnicodeScalar(code))))
+        #expect(Story.visible("ls \(hidden)x").contains("U+\(String(code, radix: 16, uppercase: true))"))
+    }
+
+    /// Holding a request of a session that nobody watches would hang it.
+    @Test func sessionsWithoutAPersonAreLeftAlone() {
+        for alone in [["-p", "hi"], ["--print"], ["-cp"], ["--output-format", "stream-json"], ["--input-format=stream-json"]] {
+            #expect(ProcessProbe.runsAlone(["claude"] + alone), "\(alone)")
+        }
+        for person in [[], ["-c"], ["--permission-mode", "plan"], ["fix the -p option"], ["--resume", "abc"]] {
+            #expect(!ProcessProbe.runsAlone(["claude"] + person), "\(person)")
+        }
+    }
+
+    @Test func ordinaryTextStaysAsItIs() {
+        for text in ["echo \"año\" | wc -l\n\tgit push", "printf '日本語 ✓ 🚀'"] { #expect(Story.visible(text) == text) }
+    }
+}

@@ -12,7 +12,7 @@ let package = Package(
         // The app: windows, timers and the local event socket.
         .executableTarget(name: "VitalNotch", dependencies: ["VitalCore", "VitalArt"]),
         // Tiny C helper that Claude Code runs on each hook event.
-        .executableTarget(name: "vitalnotch-hook", cSettings: [.unsafeFlags(["-Os"])]),
+        .executableTarget(name: "vitalnotch-hook", cSettings: [.unsafeFlags(["-Os"]), .define("VITALNOTCH_TESTING", .when(configuration: .debug))]),
         .testTarget(name: "VitalNotchTests", dependencies: ["VitalNotch"]),
         .testTarget(name: "VitalCoreTests", dependencies: ["VitalCore", "VitalArt", "vitalnotch-hook"]),
     ]

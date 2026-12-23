@@ -16,7 +16,16 @@ public enum ProcessProbe {
     /// one of its requests open would hang a script that nobody is watching.
     public static func isInteractive(_ pid: Int32) -> Bool {
         guard terminal(of: pid) != nil else { return false }
-        return !arguments(of: pid).dropFirst().contains { $0 == "-p" || $0 == "--print" }
+        return !runsAlone(arguments(of: pid))
+    }
+
+    /// Short options can be joined, as in `-cp`. Programs that drive Claude Code may only set a format,
+    /// which exists for nothing else. A wrong guess is harmless: the terminal asks as always.
+    static func runsAlone(_ arguments: [String]) -> Bool {
+        arguments.dropFirst().contains { argument in
+            if argument.hasPrefix("--") { return ["--print", "--input-format", "--output-format"].contains { argument == $0 || argument.hasPrefix($0 + "=") } }
+            return argument.hasPrefix("-") && argument.contains("p") && argument.dropFirst().allSatisfy { $0.isASCII && $0.isLetter }
+        }
     }
 
     /// Name of the terminal device, such as `ttys004`.
