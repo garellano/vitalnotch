@@ -1,7 +1,13 @@
 // Forwards one Claude Code hook event to the running app and exits.
 //
 // Claude Code starts this on every tool call, in every session, so it must be cheap and must
-// never get in the way: plain C, no JSON parsing, short timeouts, always exit code 0, no output.
+// never get in the way: plain C, no JSON parsing, short timeouts, always exit code 0.
+//
+// Only PermissionRequest waits for an answer. Claude Code shows its own prompt in the terminal
+// at the same time, and the first answer wins. The app may reply with a decision, which goes to
+// stdout, or just hang up. If it is closed or crashes the connection drops and this exits.
+//
+// Message: event \t parent pid \t job id \t bundle id \t body length \n body
 //
 // usage: vitalnotch-hook <event-name>   (hook JSON on stdin)
 
@@ -68,9 +74,18 @@ int main(int argc, char **argv) {
     int fd = connect_to_app();
     if (fd < 0) return 0;
     const char *bundle = getenv("__CFBundleIdentifier");
+    const char *job = getenv("CLAUDE_JOB_DIR"); // set in background sessions, ends in the job id
+    if (job && strrchr(job, '/')) job = strrchr(job, '/') + 1;
     char header[512];
-    int n = snprintf(header, sizeof header, "%s\t%d\t%s\n", argv[1], (int)getppid(), bundle ? bundle : "");
-    if (n > 0 && (size_t)n < sizeof header && send_all(fd, header, (size_t)n) == 0) send_all(fd, body, length);
+    int n = snprintf(header, sizeof header, "%s\t%d\t%s\t%s\t%zu\n", argv[1], (int)getppid(), job ? job : "",
+                     bundle ? bundle : "", length);
+    if (n > 0 && (size_t)n < sizeof header && send_all(fd, header, (size_t)n) == 0 && send_all(fd, body, length) == 0 &&
+        strcmp(argv[1], "PermissionRequest") == 0) {
+        size_t reply = 0;
+        ssize_t got;
+        while (reply < MAX_BODY && (got = read(fd, body + reply, MAX_BODY - reply)) > 0) reply += (size_t)got;
+        fwrite(body, 1, reply, stdout);
+    }
     close(fd);
     return 0;
 }

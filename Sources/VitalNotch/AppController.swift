@@ -29,7 +29,10 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            server = try EventServer { [weak self] in self?.receive($0) }
+            server = try EventServer { [weak self] event, question in
+                question?.passToTerminal()
+                self?.receive(event)
+            }
         } catch EventServer.Failure.alreadyRunning {
             print("VitalNotch is already running.")
             exit(0)

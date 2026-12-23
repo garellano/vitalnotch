@@ -13,6 +13,6 @@ let package = Package(
         .executableTarget(name: "VitalNotch", dependencies: ["VitalCore", "VitalArt"]),
         // Tiny C helper that Claude Code runs on each hook event.
         .executableTarget(name: "vitalnotch-hook", cSettings: [.unsafeFlags(["-Os"])]),
-        .testTarget(name: "VitalCoreTests", dependencies: ["VitalCore", "VitalArt"]),
+        .testTarget(name: "VitalCoreTests", dependencies: ["VitalCore", "VitalArt", "vitalnotch-hook"]),
     ]
 )

@@ -20,6 +20,7 @@ public struct SessionBoard: Sendable {
         public var id: String
         public var project: String
         public var pid: Int32
+        public var jobID: String?
         public var hostBundleID: String?
         public var phase: Phase
         public var since: Date
@@ -51,7 +52,7 @@ public struct SessionBoard: Sendable {
         }
         guard let phase = nextPhase(for: event) else { return }
         var session = sessions[event.sessionID] ?? Session(
-            id: event.sessionID, project: "", pid: event.pid, hostBundleID: event.hostBundleID, phase: phase, since: now)
+            id: event.sessionID, project: "", pid: event.pid, jobID: event.jobID, hostBundleID: event.hostBundleID, phase: phase, since: now)
         if let cwd = event.cwd { session.project = Self.projectName(cwd) }
         if event.pid > 0 { session.pid = event.pid }
         if let host = event.hostBundleID { session.hostBundleID = host }
