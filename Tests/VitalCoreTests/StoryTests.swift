@@ -56,8 +56,10 @@ private extension Detail {
     @Test func whatDoesNotFitCannotBeAllowedHere() {
         let long = asking("Bash", ["command": (1...40).map { "echo \($0)" }.joined(separator: "\n") + "\nrm -rf ~"])
         #expect(long.buttonList.map(\.title) == ["Deny", "Go to session"] && long.texts.contains("Read it in the session"))
-        let edit = asking("Edit", ["file_path": "/x/a.ts", "old_string": "a", "new_string": String(repeating: "b", count: 200)])
+        let edit = asking("Edit", ["file_path": "/x/a.ts", "old_string": "a", "new_string": String(repeating: "b", count: 2000)])
         #expect(edit.buttonList.map(\.title) == ["Deny", "Go to session"])
+        let small = asking("Edit", ["file_path": "/x/a.ts", "old_string": "let a = 1", "new_string": "let a = 2"])
+        #expect(small.texts.contains("old_string: let a = 1") && small.texts.contains("new_string: let a = 2") && small.buttonList[0].title == "Allow once")
     }
 
     @Test func optionsThatChangeTheMeaningAreShown() {

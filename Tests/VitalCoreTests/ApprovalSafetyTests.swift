@@ -9,20 +9,21 @@ import Testing
         return try #require(HookEvent(message: Data("PermissionRequest\t1\t\t\t\(body.count)\n".utf8) + body))
     }
 
-    private func panel(_ event: HookEvent) -> (text: String, canAllow: Bool) {
+    private func panel(_ event: HookEvent) -> (text: String, boxes: [String], canAllow: Bool) {
         var s = Snapshot(now: Date())
         s.board.apply(event, at: s.now)
         s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
         s.isArmed = true
-        var text = "", canAllow = false
+        var text = "", boxes: [String] = [], canAllow = false
         for block in Story.tell(.sessions, s).blocks {
             switch block {
-            case .text(let line), .code(let line): text += line + "\n"
+            case .text(let line): text += line + "\n"
+            case .code(let line): (text, boxes) = (text + line + "\n", boxes + [line])
             case .buttons(let buttons): canAllow = canAllow || buttons.contains { $0.title == "Allow once" }
             default: break
             }
         }
-        return (text, canAllow)
+        return (text, boxes, canAllow)
     }
 
     @Test func onlyBashMayLeaveItsDescriptionOut() throws {
@@ -47,6 +48,32 @@ import Testing
         #expect(panel(try request("Bash", ["command": comment + "\nrm -r x"])).text.contains(comment + "↵\nrm -r x"))
     }
 
+    /// Wrapping could put the end of one value on a line of its own, right where a field would be.
+    @Test func aValueCannotPretendToBeAnotherField() throws {
+        let note = "Remove the rows that nobody has used in a year dry_run: true"
+        #expect(panel(try request("mcp__db__delete", ["note": note, "table": "customers"])).boxes == ["note: \(note)", "table: customers"])
+        #expect(panel(try request("mcp__db__run", ["query": "dry_run: true"])).boxes == ["query: dry_run: true"], "every field has its name")
+        #expect(panel(try request("Bash", ["command": "ls -l"])).boxes == ["ls -l"])
+    }
+
+    @Test func linksShowWhereTheyLead() throws {
+        let files = FileManager.default, root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("vn-\(UUID().uuidString)").path
+        defer { try? files.removeItem(atPath: root) }
+        try files.createDirectory(atPath: root + "/secret", withIntermediateDirectories: true)
+        try files.createDirectory(atPath: root + "/repo", withIntermediateDirectories: true)
+        try Data().write(to: URL(fileURLWithPath: root + "/secret/key"))
+        try Data().write(to: URL(fileURLWithPath: root + "/repo/plain.md"))
+        try files.createSymbolicLink(atPath: root + "/repo/notes.md", withDestinationPath: "../secret/key")
+        try files.createSymbolicLink(atPath: root + "/repo/docs", withDestinationPath: "../secret")
+        try files.createSymbolicLink(atPath: root + "/repo/lost", withDestinationPath: root + "/nowhere")
+        #expect(panel(try request("Read", ["file_path": root + "/repo/notes.md"])).text.contains("/secret/key"))
+        #expect(panel(try request("Write", ["file_path": root + "/repo/docs/new/file", "content": "x"])).text.contains("/secret/new/file"))
+        #expect(!panel(try request("Read", ["file_path": root + "/repo/lost"])).canAllow, "nobody knows where it leads")
+        let plain = panel(try request("Read", ["file_path": root + "/repo/plain.md"]))
+        #expect(plain.canAllow && plain.boxes.count == 1)
+        #expect(panel(try request("Read", ["file_path": "/tmp/vn-nothing-here"])).boxes.count == 1, "/tmp is a link on every Mac")
+    }
+
     @Test func theFolderIsPartOfTheQuestion() throws {
         #expect(panel(try request("Bash", ["command": "make test"])).text.contains("/code/shop"))
     }
@@ -61,7 +88,7 @@ import Testing
     }
 
     /// Fillers and variation selectors are letters or marks to Unicode, but they print nothing.
-    @Test(arguments: [0x3164, 0x115F, 0xFFA0, 0x2800, 0xFE0F, 0xE0101, 0x00A0, 0x3000, 0x200B, 0x202E, 0x034F, 0x7, 0xE0041])
+    @Test(arguments: [0x3164, 0x115F, 0xFFA0, 0x2800, 0xFE0F, 0xE0101, 0x00A0, 0x3000, 0x200B, 0x202E, 0x034F, 0x7, 0xE0041, 0x21B5, 0xFFFC])
     func invisibleCharactersAreSpelledOut(code: UInt32) throws {
         let hidden = String(Character(try #require(UnicodeScalar(code))))
         #expect(Story.visible("ls \(hidden)x").contains("U+\(String(code, radix: 16, uppercase: true))"))

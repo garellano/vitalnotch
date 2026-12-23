@@ -122,6 +122,18 @@ private final class Label: NSTextField {
         font = .systemFont(ofSize: size, weight: weight)
         textColor = color
         isSelectable = false
+        keepOrder()
+    }
+
+    /// Hebrew or Arabic names would swap places around a `>` or a space, and change what a command says.
+    func keepOrder() {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = lineBreakMode
+        style.baseWritingDirection = .leftToRight
+        let override = NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.override.rawValue
+        attributedStringValue = NSAttributedString(string: stringValue, attributes: [
+            .font: font ?? .systemFont(ofSize: 12), .foregroundColor: textColor ?? .white, .paragraphStyle: style, .writingDirection: [override],
+        ])
     }
 
     func height(for width: Double) -> Double {
@@ -137,6 +149,7 @@ private final class CodeView: NSView {
         label = Label(string, size: 12, color: .white)
         label.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         label.lineBreakMode = .byCharWrapping
+        label.keepOrder()
         super.init(frame: .zero)
         addSubview(label)
     }

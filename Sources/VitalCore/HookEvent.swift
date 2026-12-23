@@ -12,12 +12,13 @@ public struct HookEvent: Equatable, Sendable {
     public var agentID: String?
     public var cwd: String?
     public var tool: String?
-    /// What Claude wants to run or touch. Never shortened: the user approves based on this text.
+    /// The command that Claude wants to run. Never shortened: the user approves based on this text.
     public var detail: String?
     /// The rest of the tool input, one `key: value` each. It can change what an approval means.
     public var extras: [String] = []
     /// False when some of the input is too long to list in `extras`, such as the text of an edit.
     public var isComplete = true
+    static let longestExtra = 500
     public var notificationType: String?
     public var week: UsageLimit?
     public var fiveHours: UsageLimit?
@@ -62,22 +63,48 @@ public struct HookEvent: Equatable, Sendable {
     }
 
     private mutating func describe(_ input: [String: Any]) {
-        let main = ["command", "file_path", "notebook_path", "url", "query", "pattern", "description"].first {
-            (input[$0] as? String)?.isEmpty == false
-        }
-        detail = main.flatMap { input[$0] as? String }
         // Bash has a summary by Claude and a time limit, which do not change what gets approved.
-        // In any other tool the same names can carry real content.
-        let harmless: Set = tool == "Bash" ? ["description", "timeout"] : []
-        for key in input.keys.sorted() where key != main && !harmless.contains(key) {
+        // In any other tool the same names can carry real content, so everything is listed by name.
+        let isBash = tool == "Bash"
+        if isBash { detail = input["command"] as? String }
+        for key in input.keys.sorted() where !isBash || !["command", "description", "timeout"].contains(key) {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
                 CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
             }
-            if let text, text.count <= 80, !(key + text).contains(where: \.isNewline) {
-                extras.append("\(key): \(text)")
-            } else {
+            guard let text, text.count <= Self.longestExtra, !key.contains(where: \.isNewline) else {
                 isComplete = false
+                continue
             }
+            extras.append("\(key): \(text)")
+            if name.hasPrefix("Permission"), ["file_path", "notebook_path", "path"].contains(key) { follow(text, key) }
+        }
+        if isBash, detail == nil { isComplete = false }
+    }
+
+    /// A project can bring a link with a harmless name that leads to a private file.
+    private mutating func follow(_ path: String, _ key: String) {
+        let full = path.hasPrefix("/") ? path : (cwd ?? "") + "/" + path
+        guard let target = Self.destination(of: full) else {
+            extras.append("\(key) leads to: unknown")
+            isComplete = false
+            return
+        }
+        // /tmp and /var are links on every Mac.
+        if target != full, target != "/private" + full { extras.append("\(key) leads to: \(target)") }
+    }
+
+    /// Where a path really is, even if its last parts do not exist yet. Nil if that cannot be told.
+    static func destination(of path: String) -> String? {
+        var existing = path, missing: [String] = []
+        while true {
+            if let real = realpath(existing, nil) {
+                defer { free(real) }
+                return ([String(cString: real)] + missing).joined(separator: "/")
+            }
+            var info = stat()
+            guard errno == ENOENT, lstat(existing, &info) != 0, existing.count > 1 else { return nil }
+            missing.insert((existing as NSString).lastPathComponent, at: 0)
+            existing = (existing as NSString).deletingLastPathComponent
         }
     }
 }

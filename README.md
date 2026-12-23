@@ -147,7 +147,8 @@ Claude Code keeps asking in the terminal at the same time, and the first answer 
 - **Only this once.** There is no "always allow", so nothing is approved for later.
 - **You always see the whole request,** and the folder where it would run. If it does not fit in the panel, "Allow once"
   is not offered and you read it in the session.
-- **No tricks.** Hidden characters are spelled out, and real line breaks are marked with `↵`.
+- **No tricks.** Hidden characters are spelled out, real line breaks are marked with `↵`, and a link shows the file it
+  leads to.
 - **No accidents.** The buttons wake up after one second, and Return does nothing.
 - **It fails safe.** If VitalNotch is closed or crashes, the terminal works as if it had never been there.
 

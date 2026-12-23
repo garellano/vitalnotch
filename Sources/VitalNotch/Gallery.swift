@@ -58,9 +58,16 @@ enum Gallery {
         long.answerable = Set(long.board.waiting.flatMap { $0.requests.map(\.id) })
         long.isArmed = false
         offline.isConnected = false
+        // Everything that tries to look like something else, next to its true shape.
+        var tricky = sample()
+        tricky.board.resolve(tricky.board.waiting[0].requests[0].id)
+        let input: [String: Any] = ["note": "Remove the rows that nobody has used in a year dry_run: true", "table": "customers", "file": "cat א > ב"]
+        if let body = try? JSONSerialization.data(withJSONObject: ["session_id": "api", "cwd": "/code/api", "tool_name": "mcp__db__delete_rows", "tool_input": input]),
+           let event = HookEvent(message: Data("PermissionRequest\t2\t\t\t0\n".utf8) + body) { tricky.board.apply(event, at: Date()) }
+        tricky.answerable = Set(tricky.board.waiting.flatMap { $0.requests.map(\.id) })
         let columns: [[(Subject, Snapshot)]] = [
             [(.sessions, sample()), (.usage, sample()), (.sessions, offline)], [(.cpu, sample()), (.memory, sample())],
-            [(.sessions, following), (.memory, following)], [(.sessions, long), (.usage, offline)],
+            [(.sessions, following), (.memory, following)], [(.sessions, long), (.usage, offline)], [(.sessions, tricky)],
         ]
         let images = columns.map { $0.compactMap { picture(of: Story.tell($0.0, $0.1)) } }
         let gap = 40.0, column = DetailView.width * 2 + gap

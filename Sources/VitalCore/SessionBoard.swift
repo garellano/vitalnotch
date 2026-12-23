@@ -104,7 +104,7 @@ public struct SessionBoard: Sendable {
         case "PostToolBatch":
             session.requests.removeAll { $0.agentID == event.agentID }
         case "PermissionDenied":
-            session.requests.removeAll { $0.agentID == event.agentID && $0.tool == event.tool && $0.detail == event.detail }
+            session.requests.removeAll { $0.agentID == event.agentID && $0.tool == event.tool && $0.detail == event.detail && $0.extras == event.extras }
         case "Notification":
             // Covers prompts without a PermissionRequest, such as a sandboxed network call.
             if session.requests.isEmpty { session.requests.append(request) }

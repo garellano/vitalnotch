@@ -137,10 +137,9 @@ public enum Story {
         guard !request.isQuestion, request.tool != nil else {
             return [.text("\(wait) for your answer"), .buttons([.init(title: go.title, action: go.action, isPrimary: true)])]
         }
-        // Without a mark, a new line looks like the rest of a long one, such as a comment.
-        let code = visible(request.detail ?? "").replacingOccurrences(of: "\n", with: "↵\n"), lines = wrappedLines(code)
+        let code = marked(request.detail ?? ""), lines = wrappedLines(code)
         var room = codeLines - lines
-        let extras = request.extras.map(visible).prefix { extra in
+        let extras = request.extras.map(marked).prefix { extra in
             room -= wrappedLines(extra)
             return room >= 0
         }
@@ -148,7 +147,8 @@ public enum Story {
         let folder = request.folder.map { "\nin \(name(($0 as NSString).abbreviatingWithTildeInPath))" } ?? ""
         var blocks: [Detail.Block] = [.text("\(wait) for permission to use \(name(request.tool ?? "a tool"))\(folder)")]
         if !code.isEmpty { blocks.append(.code(lines <= codeLines ? code : cut(code))) }
-        if !extras.isEmpty { blocks.append(.text(extras.joined(separator: "\n"))) }
+        // One box each. In a list, the end of a long value could look like a field of its own.
+        blocks += extras.map { .code($0) }
         if !canShowAll { blocks.append(.text("There is more to it than fits here. Read it in the session before you allow it.")) }
         var buttons: [Detail.Button] = []
         if s.answerable.contains(request.id) {
@@ -323,7 +323,8 @@ public enum Story {
             case .format, .lineSeparator, .paragraphSeparator, .unassigned, .privateUse: true
             case .spaceSeparator: scalar != " "
             // Fillers and variation selectors, and the empty Braille pattern, which has a category of its own.
-            default: scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}"
+            // The object placeholder looks like a space, and the arrow is what marks a real line break.
+            default: scalar.properties.isDefaultIgnorableCodePoint || ["\u{2800}", "\u{FFFC}", "↵"].contains(scalar)
             }
             if isHidden {
                 result.append(contentsOf: "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars)
@@ -333,6 +334,9 @@ public enum Story {
         }
         return String(result)
     }
+
+    /// Without a mark, a new line looks like the rest of a long one, such as a comment.
+    private static func marked(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵\n") }
 
     /// For names, which never have a reason to contain a line break.
     static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵") }
