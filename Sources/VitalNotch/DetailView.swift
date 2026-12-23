@@ -457,10 +457,19 @@ private final class PillButton: NSButton {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Draws its own title. macOS fades the title of a button that sleeps but not the fill, so it would look empty.
     override func draw(_ dirtyRect: NSRect) {
-        let fill = isPrimary ? NSColor(ink: Ink.cream) : NSColor.white.withAlphaComponent(0.17)
-        (isHighlighted ? fill.blended(withFraction: 0.3, of: .white) ?? fill : fill).setFill()
+        let bright = isPrimary ? NSColor(ink: Ink.cream) : .white
+        let title = NSMutableAttributedString(attributedString: attributedTitle), size = title.size()
+        var fill = isPrimary ? bright : bright.withAlphaComponent(0.17)
+        if !isEnabled {
+            fill = bright.withAlphaComponent(isPrimary ? 0.22 : 0.1)
+            title.addAttribute(.foregroundColor, value: bright.withAlphaComponent(0.7), range: NSRange(location: 0, length: title.length))
+        } else if isHighlighted {
+            fill = fill.blended(withFraction: 0.3, of: .white) ?? fill
+        }
+        fill.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
-        super.draw(dirtyRect)
+        title.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }
 }
