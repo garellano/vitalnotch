@@ -94,6 +94,15 @@ import VitalCore
         #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
     }
 
+    /// The announcement comes a moment after the question, which an open panel already shows.
+    @Test func announcingAgainDoesNotDisarmTheButtons() async throws {
+        announce(.sessions)
+        defer { controller.close() }
+        try await Task.sleep(for: .seconds(1.2))
+        announce(.sessions)
+        #expect(button("Deny")?.isEnabled == true)
+    }
+
     @Test func leavingClosesThePanel() throws {
         announce(.usage)
         press(try #require(button("Open usage page")))

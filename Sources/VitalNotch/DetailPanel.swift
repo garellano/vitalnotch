@@ -71,6 +71,8 @@ final class DetailWindow: NSPanel {
     /// Never replaces something that the user opened.
     func announce(_ subject: Subject, on panel: NotchPanel) {
         guard !isOpen || isAutomatic else { return }
+        // Opening it again would make the buttons wait once more, right when somebody is about to click.
+        if self.subject == subject { return scheduleRetreat(after: Timing.linger) }
         open(subject, on: panel, automatically: true)
     }
 
