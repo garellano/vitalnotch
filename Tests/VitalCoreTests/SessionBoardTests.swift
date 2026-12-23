@@ -1,0 +1,90 @@
+import Foundation
+import Testing
+@testable import VitalCore
+
+private let t0 = Date(timeIntervalSince1970: 1_000_000)
+
+private func board(_ events: [(Double, HookEvent)]) -> SessionBoard {
+    var board = SessionBoard()
+    for (offset, event) in events { board.apply(event, at: t0 + offset) }
+    return board
+}
+
+private func event(_ name: String, _ session: String = "a", agent: String? = nil, tool: String? = nil, detail: String? = nil, pid: Int32 = 1) -> HookEvent {
+    HookEvent(name: name, sessionID: session, pid: pid, agentID: agent, cwd: "/Users/me/code/shop", tool: tool, detail: detail)
+}
+
+@Test func oneTurnFromPromptToSleep() {
+    var b = SessionBoard()
+    #expect(b.mood(at: t0) == .sleeping)
+    b.apply(event("UserPromptSubmit"), at: t0)
+    #expect(b.mood(at: t0) == .thinking)
+    b.apply(event("PreToolUse", tool: "Bash"), at: t0 + 1)
+    #expect(b.mood(at: t0 + 1) == .working)
+    b.apply(event("Stop"), at: t0 + 2)
+    #expect(b.mood(at: t0 + 2) == .done)
+    #expect(b.celebrationEnd(after: t0 + 2) == t0 + 2 + SessionBoard.celebration)
+    #expect(b.mood(at: t0 + 2 + SessionBoard.celebration) == .sleeping)
+}
+
+@Test func threeBusySessionsPutTheHelmetOn() {
+    let b = board([(0, event("UserPromptSubmit", "a")), (0, event("PreToolUse", "b", tool: "Read")), (0, event("UserPromptSubmit", "c"))])
+    #expect(b.mood(at: t0) == .overloaded)
+}
+
+@Test func aQuestionBeatsEverythingElse() {
+    let b = board([(0, event("PreToolUse", "a", tool: "Bash")), (0, event("PreToolUse", "b", tool: "Bash")), (0, event("PreToolUse", "c", tool: "Bash")),
+                   (1, event("PermissionRequest", "b", tool: "Bash", detail: "git push"))])
+    #expect(b.mood(at: t0 + 1) == .waiting)
+    #expect(b.waiting.map(\.id) == ["b"])
+    #expect(b.waiting.first?.requests.first?.detail == "git push")
+    #expect(b.waiting.first?.project == "shop")
+}
+
+@Test func aLatePreToolUseDoesNotHideTheQuestion() {
+    let b = board([(0, event("PermissionRequest", tool: "Bash", detail: "x")), (0.1, event("PreToolUse", tool: "Bash", detail: "x"))])
+    #expect(b.mood(at: t0 + 1) == .waiting)
+}
+
+@Test func finishingTheToolAnswersOnlyThatAgent() {
+    var b = board([(0, event("PermissionRequest", tool: "Bash", detail: "main")), (0, event("PermissionRequest", agent: "sub", tool: "Bash", detail: "sub"))])
+    b.apply(event("PostToolBatch", agent: "sub"), at: t0 + 3)
+    #expect(b.waiting.first?.requests.map(\.detail) == ["main"])
+    b.apply(event("PostToolBatch"), at: t0 + 4)
+    #expect(b.mood(at: t0 + 4) == .working)
+}
+
+@Test(arguments: ["Interrupt", "Stop", "StopFailure", "UserPromptSubmit"])
+func turnEventsClearQuestions(name: String) {
+    let b = board([(0, event("PermissionRequest", tool: "Bash")), (1, event(name))])
+    #expect(b.waiting.isEmpty)
+}
+
+@Test func askingAQuestionCountsAsWaiting() {
+    var b = board([(0, event("PreToolUse", tool: "AskUserQuestion"))])
+    #expect(b.mood(at: t0) == .waiting)
+    b.apply(event("PostToolBatch"), at: t0 + 30)
+    #expect(b.mood(at: t0 + 30) == .working)
+}
+
+@Test func aSlowNotificationDoesNotDuplicateTheQuestion() {
+    let b = board([(0, event("PermissionRequest", tool: "Bash", detail: "x")), (6, event("Notification"))])
+    #expect(b.waiting.first?.requests.count == 1)
+}
+
+@Test func deadAndEndedSessionsDisappear() {
+    var b = board([(0, event("PreToolUse", "a", pid: 10)), (0, event("PreToolUse", "b", pid: 20))])
+    b.prune { $0 == 20 }
+    #expect(Array(b.sessions.keys) == ["b"])
+    b.apply(event("SessionEnd", "b"), at: t0)
+    #expect(b.sessions.isEmpty)
+}
+
+@Test func unknownEventsAreIgnored() {
+    #expect(board([(0, event("SomethingNew"))]).sessions.isEmpty)
+}
+
+@Test func worktreesShowTheirProject() {
+    #expect(SessionBoard.projectName("/Users/me/code/shop/.claude/worktrees/fix-login") == "shop")
+    #expect(SessionBoard.projectName("/Users/me/code/shop") == "shop")
+}
