@@ -38,6 +38,8 @@ public struct UsageLimit: Codable, Equatable, Sendable {
     /// The exception is a reset by Anthropic: a big drop, believed only from a reply that just came in.
     public func merged(with other: UsageLimit, isFresh: Bool = false, at now: Date = Date()) -> UsageLimit {
         guard abs(other.resetsAt.timeIntervalSince(resetsAt)) < 3600 else { return other.resetsAt > resetsAt ? other : self }
+        // After a reset, a much higher number may come from a session that has been idle since before it.
+        if restartedAt != nil, !isFresh, other.percent - percent > Self.overlap { return self }
         if other.percent >= percent { return .init(percent: other.percent, resetsAt: other.resetsAt, restartedAt: restartedAt) }
         return isFresh && percent - other.percent > Self.overlap ? .init(percent: other.percent, resetsAt: other.resetsAt, restartedAt: now) : self
     }

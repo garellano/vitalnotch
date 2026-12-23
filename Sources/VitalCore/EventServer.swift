@@ -43,8 +43,9 @@ public final class EventServer: Sendable {
         unlink(path)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        let previousMask = umask(0o177)
-        let bound = with(bind, fd) == 0
+        // The mask belongs to the whole process. A stricter one would break any folder created meanwhile.
+        let previousMask = umask(0o077)
+        let bound = with(bind, fd) == 0 && chmod(path, 0o600) == 0
         umask(previousMask)
         guard fd >= 0, bound, listen(fd, 64) == 0 else {
             let code = errno
