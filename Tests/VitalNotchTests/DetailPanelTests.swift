@@ -56,6 +56,31 @@ import VitalCore
         #expect(controller.window == nil && log.open == [.sessions, nil])
     }
 
+    /// Contrast between the lightest and the darkest point in the middle of a button, as WCAG counts it.
+    private func contrast(_ button: NSButton) throws -> Double {
+        let root = try #require(controller.window?.detailView), area = button.convert(button.bounds.insetBy(dx: 10, dy: 6), to: root)
+        let picture = try #require(root.bitmapImageRepForCachingDisplay(in: area))
+        root.cacheDisplay(in: area, to: picture)
+        var lights: [Double] = []
+        for x in 0..<picture.pixelsWide {
+            for y in 0..<picture.pixelsHigh {
+                guard let c = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+                lights.append(0.2126 * linear(c.redComponent) + 0.7152 * linear(c.greenComponent) + 0.0722 * linear(c.blueComponent))
+            }
+        }
+        return (try #require(lights.max()) + 0.05) / (try #require(lights.min()) + 0.05)
+    }
+
+    @Test func sleepingButtonsCanBeRead() throws {
+        announce(.sessions)
+        defer { controller.close() }
+        for title in ["Allow once", "Deny"] {
+            let button = try #require(button(title)), found = try contrast(button)
+            #expect(!button.isEnabled && found >= 4.5, "\(title): \(found)")
+        }
+    }
+
     @Test func theNextQuestionKeepsThePanelOpen() async throws {
         var s = Gallery.sample()
         s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: "git push"), at: Date())
