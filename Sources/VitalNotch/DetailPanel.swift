@@ -209,8 +209,8 @@ final class DetailWindow: NSPanel {
         case .allow(let id), .deny(let id):
             guard let question, question.id == id, Date() >= question.readableAt else { return }
             perform(action)
-            // Leave the good news on screen for a moment, then get out of the way.
-            if isAutomatic { scheduleRetreat(after: 2) }
+            // Show the result for a moment and get out of the way, unless somebody else is waiting.
+            if isAutomatic { scheduleRetreat(after: snapshot().board.waiting.isEmpty ? 2 : Timing.linger) }
             refresh()
         case .goToSession, .openUsagePage, .openActivityMonitor:
             perform(action)

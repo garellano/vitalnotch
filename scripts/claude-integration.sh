@@ -36,7 +36,10 @@ without_hooks() {
 
 with_hooks() {
     without_hooks | jq --arg hook "$hook" --argjson events "$events" --arg prompts "$prompts" '
-      def entry($name): {type: "command", command: $hook, args: [$name], async: true, timeout: 5};
+      def entry($name): {type: "command", command: $hook, args: [$name]} +
+        # Only a permission request waits, for an answer from the notch. The terminal asks at the
+        # same time and the first answer wins. Without the app the helper ends at once.
+        (if $name == "PermissionRequest" then {timeout: 3600} else {async: true, timeout: 5} end);
       reduce $events[] as $e (.; .hooks[$e] += [{hooks: [entry($e)]}])
       | .hooks.Notification += [{matcher: $prompts, hooks: [entry("Notification")]}]'
 }

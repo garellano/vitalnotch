@@ -54,6 +54,27 @@ import VitalCore
         #expect(controller.window == nil && log.open == [.sessions, nil])
     }
 
+    @Test func theNextQuestionKeepsThePanelOpen() async throws {
+        var s = Gallery.sample()
+        s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: "git push"), at: Date())
+        s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        controller.snapshot = {
+            s.now = Date()
+            return s
+        }
+        controller.perform = { if case .deny(let id) = $0 { s.board.resolve(id) } }
+        announce(.sessions)
+        defer { controller.close() }
+        try await Task.sleep(for: .seconds(1.2))
+        press(try #require(button("Deny")))
+        #expect(controller.window?.detailView.detail?.title == "api needs you" && button("Allow once")?.isEnabled == false, "each question gets its own wait")
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
+        press(try #require(button("Deny")))
+        try await Task.sleep(for: .seconds(2.3))
+        #expect(!controller.isOpen, "nobody is waiting any more")
+    }
+
     @Test func leavingClosesThePanel() throws {
         announce(.usage)
         press(try #require(button("Open usage page")))

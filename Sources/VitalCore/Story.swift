@@ -161,14 +161,14 @@ public enum Story {
     }
 
     private static func note(_ session: SessionBoard.Session, _ s: Snapshot) -> String {
-        let time = duration(s.now.timeIntervalSince(session.since))
-        if session.needsUser { return "needs you, \(duration(s.now.timeIntervalSince(session.requests[0].askedAt)))" }
+        let time = s.now.timeIntervalSince(session.since)
+        // Counting single seconds would redraw the row all the time and tell nobody anything.
+        func lasting(_ what: String, _ seconds: Double) -> String { seconds < 10 ? what : "\(what), \(duration(seconds))" }
+        if session.needsUser { return lasting("needs you", s.now.timeIntervalSince(session.requests[0].askedAt)) }
         switch session.phase {
-        case .thinking: return "thinking, \(time)"
-        case .working:
-            let tests = s.census?.tests.contains { $0.sessionPID == session.pid } == true
-            return "\(tests ? "running tests" : "working"), \(time)"
-        case .done: return "finished \(time) ago"
+        case .thinking: return lasting("thinking", time)
+        case .working: return lasting(s.census?.tests.contains { $0.sessionPID == session.pid } == true ? "running tests" : "working", time)
+        case .done: return time < 10 ? "just finished" : "finished \(duration(time)) ago"
         }
     }
 
