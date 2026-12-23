@@ -186,6 +186,8 @@ final class DetailWindow: NSPanel {
         }
         if question?.id != id {
             question = (id, s.now.addingTimeInterval(Timing.arm))
+            // It may arrive just as the panel is about to leave.
+            if isAutomatic { scheduleRetreat(after: Timing.linger) }
             DispatchQueue.main.asyncAfter(deadline: .now() + Timing.arm + 0.05) { [weak self] in self?.refresh() }
         }
         return question.map { s.now >= $0.readableAt } ?? true
