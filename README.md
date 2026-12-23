@@ -18,7 +18,8 @@ Four small pictures, always visible. One click tells you the story behind them.
 Your Mac gets slow and you wonder who is to blame. Claude Code stops to ask for permission in a tab you are not
 looking at. VitalNotch answers both at a glance, without another window to keep open.
 
-It is also built to stay out of the way. While its panel is closed it uses **0.07% of one core and 15 MB of memory**.
+It is also built to stay out of the way. With its panel closed it uses **0.07% of one core** while Claude rests, **0.16%**
+while Claude works and the mascot moves, and about **20 MB of memory**.
 
 ## What you see
 
