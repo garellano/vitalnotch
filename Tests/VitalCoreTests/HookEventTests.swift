@@ -52,6 +52,32 @@ func rejectsBrokenMessages(text: String) {
     #expect(!idle.apply(reading("idle", 98, 500), at: now) && idle.limits[.week]?.percent == 1, "an idle session does not bring the old number back")
 }
 
+/// When the app opens again it knows no session, and an idle one still repeats the number from before the reset.
+@Test func anIdleSessionCannotUndoAResetAfterARestart() {
+    let now = Date(timeIntervalSince1970: 1_900_000), week = Date(timeIntervalSince1970: 2_000_000)
+    func reading(_ percent: Double, _ apiTime: Double, resets: Date? = nil) -> HookEvent {
+        var event = HookEvent(name: "StatusLine", sessionID: "idle", week: .init(percent: percent, resetsAt: resets ?? week))
+        event.apiTime = apiTime
+        return event
+    }
+    let saved = UsageLimit(percent: 1, resetsAt: week, restartedAt: now.addingTimeInterval(-600))
+    var ledger = UsageLedger([.week: saved])
+    #expect(!ledger.apply(reading(98, 500), at: now) && ledger.limits[.week] == saved)
+    _ = ledger.apply(reading(12, 600), at: now)
+    #expect(ledger.limits[.week]?.percent == 12, "a new reply is believed, however much it grew")
+    #expect(ledger.limits[.week]?.restartedAt == saved.restartedAt)
+
+    var other = UsageLedger([.week: saved])
+    _ = other.apply(reading(4, 500), at: now)
+    #expect(other.limits[.week]?.percent == 4, "a small step needs no proof")
+    var next = UsageLedger([.week: saved])
+    _ = next.apply(reading(30, 500, resets: week.addingTimeInterval(7 * 86_400)), at: now)
+    #expect(next.limits[.week]?.percent == 30 && next.limits[.week]?.restartedAt == nil, "a new week starts clean")
+    var usual = UsageLedger([.week: .init(percent: 1, resetsAt: week)])
+    _ = usual.apply(reading(60, 500), at: now)
+    #expect(usual.limits[.week]?.percent == 60, "without a reset, the highest number is the current one")
+}
+
 @Test func usageKeepsTheFreshestNumber() {
     let week = Date(timeIntervalSince1970: 2_000_000), next = week + 7 * 86_400
     let current = UsageLimit(percent: 62, resetsAt: week)

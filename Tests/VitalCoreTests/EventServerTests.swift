@@ -42,6 +42,12 @@ import Testing
         #expect(inbox.items[0].0.tool == "Write" && inbox.items[0].0.jobID == "job7" && inbox.items[0].1 == nil)
     }
 
+    @Test func onlyTheOwnerCanUseTheSocket() throws {
+        let server = try EventServer(path: path) { _, _ in }
+        defer { server.stop() }
+        #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+    }
+
     /// A project can set variables for its sessions, and two of them travel in the header.
     @Test(arguments: ["CLAUDE_JOB_DIR", "__CFBundleIdentifier"])
     func theEnvironmentCannotReplaceTheRequest(variable: String) async throws {
