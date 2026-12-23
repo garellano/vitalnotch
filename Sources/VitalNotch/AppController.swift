@@ -22,7 +22,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private var panels: [NotchPanel] = []
     private var board = SessionBoard()
     private var scene = Scene()
-    private var week: WeeklyUsage? = AppController.savedWeek()
+    private var week: UsageLimit? = AppController.savedWeek()
     private var lastPrune = Date.distantPast
     private var screensAwake = true
     private var onBattery = AppController.isOnBattery()
@@ -85,7 +85,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     // MARK: Claude
 
     private func receive(_ event: HookEvent) {
-        if let usage = event.weeklyUsage {
+        if let usage = event.week {
             let merged = week?.merged(with: usage) ?? usage
             if merged != week {
                 week = merged
@@ -184,11 +184,11 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     private static let weekKey = "weeklyUsage"
 
-    private static func savedWeek() -> WeeklyUsage? {
-        UserDefaults.standard.data(forKey: weekKey).flatMap { try? JSONDecoder().decode(WeeklyUsage.self, from: $0) }
+    private static func savedWeek() -> UsageLimit? {
+        UserDefaults.standard.data(forKey: weekKey).flatMap { try? JSONDecoder().decode(UsageLimit.self, from: $0) }
     }
 
-    private static func save(_ week: WeeklyUsage) {
+    private static func save(_ week: UsageLimit) {
         UserDefaults.standard.set(try? JSONEncoder().encode(week), forKey: weekKey)
     }
 }

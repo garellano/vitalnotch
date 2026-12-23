@@ -9,16 +9,23 @@ public enum Mood: String, CaseIterable, Sendable {
 public struct SessionBoard: Sendable {
     public enum Phase: String, Sendable { case thinking, working, done }
 
-    public struct Request: Equatable, Sendable {
+    public struct Request: Equatable, Sendable, Identifiable {
+        public var id = UUID()
         public var agentID: String?
         public var tool: String?
         public var detail: String?
+        public var extras: [String] = []
+        public var isComplete = true
         public var askedAt: Date
+        /// Asks for an answer in words, which only the session itself can take.
+        public var isQuestion: Bool { tool.map(SessionBoard.questionTools.contains) ?? false }
     }
 
     public struct Session: Equatable, Sendable {
         public var id: String
         public var project: String
+        /// Tells apart sessions that work on the same project.
+        public var worktree: String?
         public var pid: Int32
         public var jobID: String?
         public var hostBundleID: String?
@@ -26,6 +33,7 @@ public struct SessionBoard: Sendable {
         public var since: Date
         public var requests: [Request] = []
         public var needsUser: Bool { !requests.isEmpty }
+        public var title: String { worktree.map { "\(project) · \($0)" } ?? project }
     }
 
     /// How long the mascot celebrates before going back to sleep.
@@ -53,7 +61,10 @@ public struct SessionBoard: Sendable {
         guard let phase = nextPhase(for: event) else { return }
         var session = sessions[event.sessionID] ?? Session(
             id: event.sessionID, project: "", pid: event.pid, jobID: event.jobID, hostBundleID: event.hostBundleID, phase: phase, since: now)
-        if let cwd = event.cwd { session.project = Self.projectName(cwd) }
+        if let cwd = event.cwd {
+            session.project = Self.projectName(cwd)
+            session.worktree = Self.worktreeName(cwd)
+        }
         if event.pid > 0 { session.pid = event.pid }
         if let host = event.hostBundleID { session.hostBundleID = host }
         updateRequests(&session, event, now)
@@ -77,7 +88,8 @@ public struct SessionBoard: Sendable {
     }
 
     private func updateRequests(_ session: inout Session, _ event: HookEvent, _ now: Date) {
-        let request = Request(agentID: event.agentID, tool: event.tool, detail: event.detail, askedAt: now)
+        let request = Request(agentID: event.agentID, tool: event.tool, detail: event.detail, extras: event.extras,
+                              isComplete: event.isComplete, askedAt: now)
         switch event.name {
         case "PermissionRequest":
             session.requests.append(request)
@@ -106,6 +118,21 @@ public struct SessionBoard: Sendable {
         }
     }
 
+    /// For a request that the user has just answered from here.
+    public mutating func resolve(_ request: UUID) {
+        for id in sessions.keys { sessions[id]?.requests.removeAll { $0.id == request } }
+    }
+
+    /// Most urgent first: who needs the user, then who is busy, then who finished last.
+    public var ranked: [Session] {
+        func rank(_ s: Session) -> Int { s.needsUser ? 0 : s.phase == .done ? 2 : 1 }
+        return sessions.values.sorted { a, b in
+            if rank(a) != rank(b) { return rank(a) < rank(b) }
+            if a.needsUser { return (a.requests[0].askedAt, a.id) < (b.requests[0].askedAt, b.id) }
+            return (a.since, a.id) > (b.since, b.id)
+        }
+    }
+
     /// Forgets sessions whose process is gone, for example after closing the terminal window.
     public mutating func prune(isAlive: (Int32) -> Bool) {
         sessions = sessions.filter { $0.value.pid <= 0 || isAlive($0.value.pid) }
@@ -127,9 +154,15 @@ public struct SessionBoard: Sendable {
             .filter { $0 > now }.max()
     }
 
+    private static let worktrees = "/.claude/worktrees/"
+
     /// `…/vitalnotch/.claude/worktrees/fix-login` reads better as `vitalnotch`.
     static func projectName(_ path: String) -> String {
-        let root = path.range(of: "/.claude/worktrees/").map { String(path[..<$0.lowerBound]) } ?? path
+        let root = path.range(of: worktrees).map { String(path[..<$0.lowerBound]) } ?? path
         return URL(fileURLWithPath: root).lastPathComponent
+    }
+
+    static func worktreeName(_ path: String) -> String? {
+        path.range(of: worktrees).flatMap { path[$0.upperBound...].split(separator: "/").first.map(String.init) }
     }
 }

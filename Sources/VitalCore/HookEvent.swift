@@ -14,12 +14,17 @@ public struct HookEvent: Equatable, Sendable {
     public var tool: String?
     /// What Claude wants to run or touch. Never shortened: the user approves based on this text.
     public var detail: String?
+    /// The rest of the tool input, one `key: value` each. It can change what an approval means.
+    public var extras: [String] = []
+    /// False when some of the input is too long to list in `extras`, such as the text of an edit.
+    public var isComplete = true
     public var notificationType: String?
-    public var weeklyUsage: WeeklyUsage?
+    public var week: UsageLimit?
+    public var fiveHours: UsageLimit?
 
     public init(name: String, sessionID: String, pid: Int32 = 0, jobID: String? = nil, hostBundleID: String? = nil, agentID: String? = nil,
                 cwd: String? = nil, tool: String? = nil, detail: String? = nil, notificationType: String? = nil,
-                weeklyUsage: WeeklyUsage? = nil) {
+                week: UsageLimit? = nil, fiveHours: UsageLimit? = nil) {
         self.name = name
         self.sessionID = sessionID
         self.pid = pid
@@ -30,7 +35,8 @@ public struct HookEvent: Equatable, Sendable {
         self.tool = tool
         self.detail = detail
         self.notificationType = notificationType
-        self.weeklyUsage = weeklyUsage
+        self.week = week
+        self.fiveHours = fiveHours
     }
 
     public init?(message: Data) {
@@ -45,16 +51,28 @@ public struct HookEvent: Equatable, Sendable {
             name: fields[0], sessionID: session, pid: Int32(fields[1]) ?? 0,
             jobID: fields[2].isEmpty ? nil : fields[2], hostBundleID: fields[3].isEmpty ? nil : fields[3],
             agentID: body["agent_id"] as? String, cwd: body["cwd"] as? String,
-            tool: body["tool_name"] as? String, detail: input.flatMap(Self.describe),
+            tool: body["tool_name"] as? String,
             notificationType: body["notification_type"] as? String,
-            weeklyUsage: WeeklyUsage(statusLine: body)
+            week: UsageLimit(statusLine: body, .week), fiveHours: UsageLimit(statusLine: body, .fiveHours)
         )
+        if let input { describe(input) }
     }
 
-    private static func describe(_ input: [String: Any]) -> String? {
-        for key in ["command", "file_path", "notebook_path", "url", "query", "pattern", "description"] {
-            if let text = input[key] as? String, !text.isEmpty { return text }
+    private mutating func describe(_ input: [String: Any]) {
+        let main = ["command", "file_path", "notebook_path", "url", "query", "pattern", "description"].first {
+            (input[$0] as? String)?.isEmpty == false
         }
-        return nil
+        detail = main.flatMap { input[$0] as? String }
+        // Claude's own summary and the time limit do not change what gets approved.
+        for key in input.keys.sorted() where key != main && key != "description" && key != "timeout" {
+            let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
+                CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
+            }
+            if let text, text.count <= 80, !text.contains(where: \.isNewline) {
+                extras.append("\(key): \(text)")
+            } else {
+                isComplete = false
+            }
+        }
     }
 }
