@@ -28,7 +28,8 @@ private extension Detail {
     var texts: String {
         blocks.compactMap { block -> String? in
             switch block {
-            case .text(let text), .code(let text): return text
+            case .text(let text): return text
+            case .code(let boxes): return boxes.joined(separator: "\n")
             default: return nil
             }
         }.joined(separator: "\n")
@@ -53,11 +54,13 @@ private extension Detail {
         #expect(detail.buttonList.filter(\.isEnabled).map(\.title) == ["Go to session"])
     }
 
-    @Test func whatDoesNotFitCannotBeAllowedHere() {
-        let long = asking("Bash", ["command": (1...40).map { "echo \($0)" }.joined(separator: "\n") + "\nrm -rf ~"])
-        #expect(long.buttonList.map(\.title) == ["Deny", "Go to session"] && long.texts.contains("Read it in the session"))
+    @Test func longRequestsAreShownWholeAndCanBeAllowed() {
+        let long = asking("Bash", ["command": (1...400).map { "echo \($0)" }.joined(separator: "\n") + "\nrm -rf ~"])
+        #expect(long.buttonList.map(\.title) == ["Allow once", "Deny", "Go to session"] && long.texts.contains("echo 400↵\nrm -rf ~"))
         let edit = asking("Edit", ["file_path": "/x/a.ts", "old_string": "a", "new_string": String(repeating: "b", count: 2000)])
-        #expect(edit.buttonList.map(\.title) == ["Deny", "Go to session"])
+        #expect(edit.buttonList[0].title == "Allow once" && edit.texts.contains(String(repeating: "b", count: 2000)))
+        let nested = asking("mcp__x__run", ["steps": [["do": "deploy", "to": "a/b"]], "nothing": NSNull()])
+        #expect(nested.buttonList[0].title == "Allow once" && nested.texts.contains("\"do\" : \"deploy\"") && nested.texts.contains("\"to\" : \"a/b\"") && nested.texts.contains("nothing: null"))
         let small = asking("Edit", ["file_path": "/x/a.ts", "old_string": "let a = 1", "new_string": "let a = 2"])
         #expect(small.texts.contains("old_string: let a = 1") && small.texts.contains("new_string: let a = 2") && small.buttonList[0].title == "Allow once")
     }

@@ -24,8 +24,6 @@ public struct Snapshot {
 
 /// Turns numbers into a short answer: what is going on, who causes it, what to do about it.
 public enum Story {
-    /// A command longer than this has to be read in its session before it can be approved.
-    static let codeColumns = 44, codeLines = 12
     static let maxRows = 6
 
     public static func tell(_ subject: Subject, _ s: Snapshot) -> Detail {
@@ -90,7 +88,7 @@ public enum Story {
         guard s.isConnected || !ranked.isEmpty else {
             return Detail(title: "Not connected to Claude Code", tone: .plain, blocks: [
                 .text("Run this in the VitalNotch folder to let the mascot follow your sessions:"),
-                .code("scripts/claude-integration.sh install"),
+                .code(["scripts/claude-integration.sh install"]),
             ])
         }
         guard let first = ranked.first else {
@@ -137,22 +135,15 @@ public enum Story {
         guard !request.isQuestion, request.tool != nil else {
             return [.text("\(wait) for your answer"), .buttons([.init(title: go.title, action: go.action, isPrimary: true)])]
         }
-        let code = marked(request.detail ?? ""), lines = wrappedLines(code)
-        var room = codeLines - lines
-        let extras = request.extras.map(marked).prefix { extra in
-            room -= wrappedLines(extra)
-            return room >= 0
-        }
-        let canShowAll = request.isComplete && lines <= codeLines && extras.count == request.extras.count
+        // One box each. In a list, the end of a long value could look like a field of its own.
+        let boxes = ([request.detail].compactMap { $0 } + request.extras).map(marked).filter { !$0.isEmpty }
         let folder = request.folder.map { "\nin \(name(($0 as NSString).abbreviatingWithTildeInPath))" } ?? ""
         var blocks: [Detail.Block] = [.text("\(wait) for permission to use \(name(request.tool ?? "a tool"))\(folder)")]
-        if !code.isEmpty { blocks.append(.code(lines <= codeLines ? code : cut(code))) }
-        // One box each. In a list, the end of a long value could look like a field of its own.
-        blocks += extras.map { .code($0) }
-        if !canShowAll { blocks.append(.text("There is more to it than fits here. Read it in the session before you allow it.")) }
+        if !boxes.isEmpty { blocks.append(.code(boxes)) }
+        if !request.isComplete { blocks.append(.text("Some of it cannot be shown here. Read it in the session before you allow it.")) }
         var buttons: [Detail.Button] = []
         if s.answerable.contains(request.id) {
-            if canShowAll { buttons.append(.init(title: "Allow once", action: .allow(request.id), isPrimary: true, isEnabled: s.isArmed)) }
+            if request.isComplete { buttons.append(.init(title: "Allow once", action: .allow(request.id), isPrimary: true, isEnabled: s.isArmed)) }
             buttons.append(.init(title: "Deny", action: .deny(request.id), isEnabled: s.isArmed))
         }
         return blocks + [.buttons(buttons + [go])]
@@ -340,15 +331,6 @@ public enum Story {
 
     /// For names, which never have a reason to contain a line break.
     static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵") }
-
-    static func wrappedLines(_ text: String) -> Int {
-        text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { $0 + max(1, ($1.count + codeColumns - 1) / codeColumns) }
-    }
-
-    private static func cut(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false).prefix(codeLines - 2).joined(separator: "\n")
-            .prefix(codeColumns * (codeLines - 2)) + "…"
-    }
 }
 
 private func max(_ a: Detail.Tone, _ b: Detail.Tone) -> Detail.Tone { a == .critical || b == .critical ? .critical : b == .caution ? b : a }

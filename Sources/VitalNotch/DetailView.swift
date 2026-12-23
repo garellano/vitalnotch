@@ -16,13 +16,15 @@ final class DetailView: NSView {
     func show(_ new: Detail) {
         guard new != detail else { return }
         detail = new
-        subviews.forEach { $0.removeFromSuperview() }
+        // The clock in the panel moves while somebody reads, and that must not take them back to the first line.
+        let code = subviews.lazy.compactMap { $0 as? CodeView }.first { view in new.blocks.contains(.code(view.boxes)) }
+        subviews.forEach { if $0 !== code { $0.removeFromSuperview() } }
         let width = Self.width - 2 * Self.inset
         var y = 13.0
         func add(_ view: NSView, height: Double, gap: Double) {
             y += gap
             view.frame = CGRect(x: Self.inset, y: y, width: width, height: height)
-            addSubview(view)
+            if view.superview !== self { addSubview(view) }
             y += height
         }
         func add(_ label: Label, gap: Double) {
@@ -36,9 +38,10 @@ final class DetailView: NSView {
             switch block {
             case .text(let text):
                 add(Label(text, size: 13, color: Shade.soft), gap: previous == nil ? 2 : 9)
-            case .code(let text):
-                let code = CodeView(text)
-                add(code, height: code.height(for: width), gap: 9)
+            case .code(let boxes):
+                let code = code ?? CodeView(boxes, width: width)
+                add(code, height: code.frame.height, gap: 9)
+                if let lines = code.linesToScroll { add(Label("Scroll to read all \(lines) lines", size: 13, color: Shade.soft), gap: 7) }
             case .bar(let segments):
                 add(BarView(segments), height: 38, gap: previous?.isText == true ? 6 : 11)
             case .cores(let sample, let history):
@@ -111,6 +114,15 @@ private func text(_ string: String, _ size: Double, _ weight: NSFont.Weight = .r
     NSAttributedString(string: string, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
 }
 
+/// Hebrew or Arabic names would swap places around a `>` or a space, and change what a command says.
+private func inOrder(_ string: String, _ font: NSFont, _ color: NSColor, _ breaking: NSLineBreakMode) -> NSAttributedString {
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = breaking
+    style.baseWritingDirection = .leftToRight
+    let override = NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.override.rawValue
+    return NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style, .writingDirection: [override]])
+}
+
 // MARK: Pieces
 
 private final class Label: NSTextField {
@@ -122,18 +134,7 @@ private final class Label: NSTextField {
         font = .systemFont(ofSize: size, weight: weight)
         textColor = color
         isSelectable = false
-        keepOrder()
-    }
-
-    /// Hebrew or Arabic names would swap places around a `>` or a space, and change what a command says.
-    func keepOrder() {
-        let style = NSMutableParagraphStyle()
-        style.lineBreakMode = lineBreakMode
-        style.baseWritingDirection = .leftToRight
-        let override = NSWritingDirection.leftToRight.rawValue | NSWritingDirectionFormatType.override.rawValue
-        attributedStringValue = NSAttributedString(string: stringValue, attributes: [
-            .font: font ?? .systemFont(ofSize: 12), .foregroundColor: textColor ?? .white, .paragraphStyle: style, .writingDirection: [override],
-        ])
+        attributedStringValue = inOrder(string, font!, color, lineBreakMode)
     }
 
     func height(for width: Double) -> Double {
@@ -141,31 +142,100 @@ private final class Label: NSTextField {
     }
 }
 
-private final class CodeView: NSView {
-    private static let margin = CGSize(width: 10, height: 8)
-    private let label: Label
+/// Text to approve, one box per field. All the boxes scroll as one, so none can be out of sight on its own.
+final class CodeView: NSView {
+    /// Ends in the middle of a line, which shows that there is more.
+    private static let tallest = 195.0
 
-    init(_ string: String) {
-        label = Label(string, size: 12, color: .white)
-        label.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        label.lineBreakMode = .byCharWrapping
-        label.keepOrder()
-        super.init(frame: .zero)
-        addSubview(label)
+    let boxes: [String]
+    /// How many lines there are, if they do not all fit at once.
+    let linesToScroll: Int?
+
+    init(_ boxes: [String], width: Double) {
+        self.boxes = boxes
+        var page = CodePage(boxes, width: width)
+        let isLong = page.frame.height > Self.tallest
+        if isLong { page = CodePage(boxes, width: width - CodeScroller.width - 4) }
+        linesToScroll = isLong ? page.lines : nil
+        super.init(frame: CGRect(x: 0, y: 0, width: width, height: min(page.frame.height, Self.tallest)))
+        let scroll = NSScrollView(frame: bounds)
+        scroll.autoresizingMask = [.width, .height]
+        scroll.drawsBackground = false
+        scroll.horizontalScrollElasticity = .none
+        scroll.verticalScrollElasticity = isLong ? .automatic : .none
+        if isLong {
+            scroll.verticalScroller = CodeScroller()
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = false
+        }
+        scroll.documentView = page
+        addSubview(scroll)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    func height(for width: Double) -> Double { label.height(for: width - 2 * Self.margin.width) + 2 * Self.margin.height }
+    override var isFlipped: Bool { true }
+}
 
-    override func layout() {
-        super.layout()
-        label.frame = bounds.insetBy(dx: Self.margin.width, dy: Self.margin.height)
+/// Paints only the lines in sight. A whole file would be too tall for text fields.
+private final class CodePage: NSView {
+    private static let margin = CGSize(width: 10, height: 8), gap = 9.0
+    private let texts: [(storage: NSTextStorage, layout: NSLayoutManager, box: CGRect)]
+    let lines: Int
+
+    init(_ boxes: [String], width: Double) {
+        let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        var y = 0.0, lines = 0, texts: [(NSTextStorage, NSLayoutManager, CGRect)] = []
+        for box in boxes {
+            let storage = NSTextStorage(attributedString: inOrder(box, font, .white, .byCharWrapping)), layout = NSLayoutManager()
+            let container = NSTextContainer(size: CGSize(width: width - 2 * Self.margin.width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = Label.padding
+            layout.addTextContainer(container)
+            storage.addLayoutManager(layout)
+            layout.ensureLayout(for: container)
+            let height = layout.usedRect(for: container).height
+            lines += Int((height / layout.defaultLineHeight(for: font)).rounded())
+            if !texts.isEmpty { y += Self.gap }
+            texts.append((storage, layout, CGRect(x: 0, y: y, width: width, height: height.rounded(.up) + 2 * Self.margin.height)))
+            y = texts.last!.2.maxY
+        }
+        (self.texts, self.lines) = (texts, lines)
+        super.init(frame: CGRect(x: 0, y: 0, width: width, height: y))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityValue(boxes.joined(separator: "\n"))
     }
 
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.white.withAlphaComponent(0.11).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        for (_, layout, box) in texts where box.intersects(dirtyRect) {
+            NSColor.white.withAlphaComponent(0.11).setFill()
+            NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7).fill()
+            let origin = CGPoint(x: box.minX + Self.margin.width, y: box.minY + Self.margin.height)
+            let inSight = layout.glyphRange(forBoundingRect: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y), in: layout.textContainers[0])
+            layout.drawGlyphs(forGlyphRange: inSight, at: origin)
+        }
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Stays in sight, unlike the ones of macOS, because it says that there is more to read.
+private final class CodeScroller: NSScroller {
+    static let width = 8.0
+
+    override class var isCompatibleWithOverlayScrollers: Bool { false }
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat { width }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for (part, color) in [(NSScroller.Part.knobSlot, Shade.track), (.knob, Shade.soft)] {
+            color.setFill()
+            NSBezierPath(roundedRect: rect(for: part), xRadius: Self.width / 2, yRadius: Self.width / 2).fill()
+        }
     }
 }
 

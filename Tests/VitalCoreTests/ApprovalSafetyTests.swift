@@ -18,7 +18,7 @@ import Testing
         for block in Story.tell(.sessions, s).blocks {
             switch block {
             case .text(let line): text += line + "\n"
-            case .code(let line): (text, boxes) = (text + line + "\n", boxes + [line])
+            case .code(let lines): (text, boxes) = (text + lines.joined(separator: "\n") + "\n", boxes + lines)
             case .buttons(let buttons): canAllow = canAllow || buttons.contains { $0.title == "Allow once" }
             default: break
             }
@@ -29,22 +29,21 @@ import Testing
     @Test func onlyBashMayLeaveItsDescriptionOut() throws {
         let issue = panel(try request("mcp__tracker__create_issue", ["url": "https://example.com/1", "description": "the secret plan", "timeout": 5]))
         #expect(issue.text.contains("the secret plan") && issue.text.contains("timeout: 5"), "an MCP tool sends its description somewhere")
-        let long = panel(try request("mcp__tracker__create_issue", ["url": "https://example.com/1", "description": String(repeating: "x", count: 500)]))
-        #expect(!long.canAllow)
-        #expect(panel(try request("Bash", ["command": "ls", "description": String(repeating: "x", count: 500)])).canAllow)
+        #expect(panel(try request("Bash", ["command": "ls", "description": "List the files"])).boxes == ["ls"])
     }
 
-    @Test func manySmallFieldsCannotPushAnythingOffTheScreen() throws {
+    /// One block, which scrolls as one, so a flood of fields leaves none out.
+    @Test func manySmallFieldsHideNothing() throws {
         let many = Dictionary(uniqueKeysWithValues: (0..<60).map { ("field\($0)", "value") })
         let flooded = panel(try request("mcp__x__run", many.merging(["command": "deploy"]) { $1 }))
-        #expect(!flooded.canAllow && flooded.text.split(separator: "\n").count < 20)
+        #expect(flooded.boxes.count == 61 && flooded.boxes.contains("command: deploy") && flooded.boxes.contains("field59: value"))
         #expect(!panel(try request("mcp__x__run", ["a: 1\nbranch": "main"])).canAllow, "a name that fakes a second field")
         #expect(panel(try request("mcp__x__run", ["command": "deploy", "target": "staging"])).canAllow)
     }
 
     /// A comment that ends right at the edge makes the next line look like more comment.
     @Test func aRealLineBreakDoesNotLookLikeWrapping() throws {
-        let comment = "ls # " + String(repeating: "a", count: Story.codeColumns - 5)
+        let comment = "ls # " + String(repeating: "a", count: 39)
         #expect(panel(try request("Bash", ["command": comment + "\nrm -r x"])).text.contains(comment + "↵\nrm -r x"))
     }
 

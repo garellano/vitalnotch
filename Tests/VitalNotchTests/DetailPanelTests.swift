@@ -35,6 +35,8 @@ import VitalCore
         return controller.window.flatMap { find($0.detailView) }
     }
 
+    private var code: CodeView? { controller.window?.detailView.subviews.lazy.compactMap { $0 as? CodeView }.first }
+
     /// `performClick` spins an event loop of its own, which ends the test process without an error.
     private func press(_ button: NSButton) {
         if button.isEnabled { button.sendAction(button.action, to: button.target) }
@@ -92,6 +94,40 @@ import VitalCore
         controller.refresh()
         try await Task.sleep(for: .seconds(1.5))
         #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
+    }
+
+    /// The clock in the panel moves on while somebody reads a long command.
+    @Test func aLongCommandScrollsAndKeepsItsPlace() async throws {
+        var s = Gallery.sample(asking: false), later = 0.0
+        func ask(_ command: String) {
+            s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: command), at: Date())
+            s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        }
+        controller.snapshot = {
+            s.now = Date().addingTimeInterval(later)
+            return s
+        }
+        ask((1...3000).map { "echo \($0)" }.joined(separator: "\n"))
+        announce(.sessions)
+        defer { controller.close() }
+        let window = try #require(controller.window), long = try #require(code)
+        let scroll = try #require(long.subviews.first as? NSScrollView), page = try #require(scroll.documentView)
+        #expect(long.linesToScroll == 3000 && page.frame.height > 40_000 && NSScreen.screens[0].frame.contains(window.frame))
+        #expect(scroll.verticalScroller?.isHidden == false && scroll.scrollerStyle == .legacy)
+        page.scroll(CGPoint(x: 0, y: page.frame.height))
+        let end = scroll.documentVisibleRect
+        #expect(abs(end.maxY - page.frame.height) < 1, "the last line can be reached")
+
+        let before = window.detailView.detail
+        later = 600
+        controller.refresh()
+        #expect(window.detailView.detail != before && code === long && scroll.documentVisibleRect == end)
+        #expect(button("Allow once")?.isEnabled == true)
+
+        s.board.resolve(s.board.waiting[0].requests[0].id)
+        ask("git push")
+        controller.refresh()
+        #expect(code?.boxes == ["git push"] && code?.linesToScroll == nil, "a new question starts from its first line")
     }
 
     /// The announcement comes a moment after the question, which an open panel already shows.
