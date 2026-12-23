@@ -80,7 +80,7 @@ enum Gallery {
         return cg.makeImage()
     }
 
-    @MainActor private static func picture(of detail: Detail) -> CGImage? {
+    @MainActor static func picture(of detail: Detail) -> CGImage? {
         let view = DetailView(frame: .zero)
         view.show(detail)
         let size = view.frame.size
@@ -109,7 +109,7 @@ enum Gallery {
         return cg.makeImage()
     }
 
-    private static func save(_ image: CGImage?, to url: URL) throws {
+    static func save(_ image: CGImage?, to url: URL) throws {
         guard let image, let file = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }

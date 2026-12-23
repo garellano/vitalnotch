@@ -7,6 +7,8 @@ let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "--render":
     try Gallery.render(to: arguments.dropFirst().first ?? "gallery")
+case "--showcase":
+    try Showcase.render(to: arguments.dropFirst().first ?? "docs/art")
 case "--sample":
     // One reading of everything, to compare against Activity Monitor.
     let cpu = CPUSampler()
