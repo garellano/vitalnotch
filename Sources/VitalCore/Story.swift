@@ -132,13 +132,14 @@ public enum Story {
     }
 
     private static func ask(_ session: SessionBoard.Session, _ request: SessionBoard.Request, _ s: Snapshot) -> [Detail.Block] {
-        let wait = duration(s.now.timeIntervalSince(request.askedAt)), go = Detail.Button(title: "Go to session", action: .goToSession(session.id))
+        let seconds = s.now.timeIntervalSince(request.askedAt), wait = seconds < 10 ? "Waiting" : "Waiting \(duration(seconds))"
+        let go = Detail.Button(title: "Go to session", action: .goToSession(session.id))
         guard !request.isQuestion, request.tool != nil else {
-            return [.text("Waiting \(wait) for your answer"), .buttons([.init(title: go.title, action: go.action, isPrimary: true)])]
+            return [.text("\(wait) for your answer"), .buttons([.init(title: go.title, action: go.action, isPrimary: true)])]
         }
         let code = visible(request.detail ?? ""), lines = wrappedLines(code)
         let canShowAll = request.isComplete && lines <= codeLines
-        var blocks: [Detail.Block] = [.text("Waiting \(wait) for permission to use \(visible(request.tool ?? "a tool"))")]
+        var blocks: [Detail.Block] = [.text("\(wait) for permission to use \(visible(request.tool ?? "a tool"))")]
         if !code.isEmpty { blocks.append(.code(lines <= codeLines ? code : cut(code))) }
         if !request.extras.isEmpty { blocks.append(.text(request.extras.map(visible).joined(separator: "\n"))) }
         if !canShowAll { blocks.append(.text("There is more to it than fits here. Read it in the session before you allow it.")) }
@@ -182,18 +183,18 @@ public enum Story {
         let used = week.percent(at: s.now), tone = tone(.weeklyUsage(percent: used))
         var detail = Detail(title: "", tone: tone, blocks: [])
         switch week.outlook(at: s.now, .week) {
-        case .spent: (detail.title, detail.tone) = ("Nothing left until \(moment(week.resetsAt))", .critical)
+        case .spent: (detail.title, detail.tone) = ("Nothing left until \(moment(week.resetsAt, from: s.now))", .critical)
         case .runsOut(let end): (detail.title, detail.tone) = ("At this pace, you run out \(roughly(end, from: s.now))", max(tone, .caution))
         case .lasts: detail.title = "At this pace, it lasts the week"
         case .tooEarly: detail.title = "The week has just started"
         }
         let elapsed = week.elapsed(at: s.now, .week) * 100
         let reset = s.now < week.resetsAt
-        detail.blocks.append(.meter(name: "Week", note: "\(Int(used.rounded()))% used" + (reset ? ", resets \(moment(week.resetsAt))" : ""),
+        detail.blocks.append(.meter(name: "Week", note: "\(Int(used.rounded()))% used" + (reset ? ", resets \(moment(week.resetsAt, from: s.now))" : ""),
                                     percent: used, tone: tone, mark: reset ? elapsed : nil))
         if reset { detail.blocks.append(.text("The white line is now: \(Int(elapsed.rounded()))% of the week has passed")) }
         if let limit = s.fiveHours, s.now < limit.resetsAt {
-            detail.blocks.append(.meter(name: "5 hours", note: "\(Int(limit.percent.rounded()))% used, resets \(moment(limit.resetsAt))",
+            detail.blocks.append(.meter(name: "5 hours", note: "\(Int(limit.percent.rounded()))% used, resets \(moment(limit.resetsAt, from: s.now))",
                                         percent: limit.percent, tone: self.tone(.weeklyUsage(percent: limit.percent)), mark: nil))
         }
         detail.blocks.append(button)
@@ -268,7 +269,7 @@ public enum Story {
     private static func footer(_ s: Snapshot) -> [Detail.Button] {
         let monitor = Detail.Button(title: "Activity Monitor", action: .openActivityMonitor)
         guard let id = s.followed, s.board.sessions[id] != nil else { return [monitor] }
-        return [.init(title: "Go to session", action: .goToSession(id)), .init(title: "Show everyone", action: .follow(nil)), monitor]
+        return [.init(title: "Go to session", action: .goToSession(id)), .init(title: "Show everyone", action: .follow(nil))]
     }
 
     // MARK: Words
@@ -288,8 +289,10 @@ public enum Story {
         return formatter.string(from: date)
     }
 
-    /// `Fri 9:00 AM`
-    static func moment(_ date: Date) -> String { format(date, "EEE h:mm a") }
+    /// `Fri 9:00 AM`, or just the time when it is today.
+    static func moment(_ date: Date, from now: Date) -> String {
+        format(date, Calendar.current.isDate(date, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a")
+    }
 
     /// A forecast is never exact, so it does not pretend to be: `today around 4 PM`, `Thursday evening`.
     static func roughly(_ date: Date, from now: Date) -> String {

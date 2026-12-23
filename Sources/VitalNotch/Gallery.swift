@@ -6,7 +6,7 @@ import VitalCore
 
 /// `VitalNotch --render <folder>`: saves every state as a PNG, to review the art without the app.
 enum Gallery {
-    static func render(to folder: String) throws {
+    @MainActor static func render(to folder: String) throws {
         let url = URL(fileURLWithPath: folder, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         let busy: [Double] = [95, 90, 70, 30, 88, 62, 15, 5, 40, 20, 5, 0]
@@ -17,6 +17,78 @@ enum Gallery {
             [nil, 5, 25, 62, 82, 96, 100].map { Art.burst(percent: $0) },
         ] + Mood.allCases.map { mood in (0..<mood.poses).map { Art.mascot(mood, pose: $0) } }
         try save(sheet(rows, scale: 10), to: url.appendingPathComponent("states.png"))
+        try save(panels(), to: url.appendingPathComponent("panels.png"))
+    }
+
+    // MARK: Panels
+
+    /// Made-up numbers and projects, close to a busy afternoon.
+    static func sample(_ now: Date = Date(), asking: Bool = true) -> Snapshot {
+        func ago(_ seconds: Double) -> Date { now.addingTimeInterval(-seconds) }
+        let gb: UInt64 = 1 << 30
+        var s = Snapshot(now: now)
+        s.cpu = .init(cores: [96, 91, 94, 88, 90, 86, 97, 72, 48, 85, 72, 78], performanceCores: 8)
+        for i in 0..<150 { s.history.add(min(96, 14 + Double(max(0, i - 25)) * 1.6 + Double(i % 7)), at: ago(300 - Double(i) * 2)) }
+        s.memory = .init(usedBytes: 27 * gb, totalBytes: 32 * gb, swapUsedBytes: 2 * gb)
+        s.swapIsGrowing = true
+        s.week = UsageLimit(percent: 78, resetsAt: now.addingTimeInterval(0.29 * 7 * 86_400))
+        s.fiveHours = UsageLimit(percent: 31, resetsAt: now.addingTimeInterval(3.2 * 3600))
+        s.board.apply(HookEvent(name: "PreToolUse", sessionID: "shop", pid: 1, cwd: "/code/shop", tool: "Bash"), at: ago(480))
+        s.board.apply(HookEvent(name: "UserPromptSubmit", sessionID: "api", pid: 2, cwd: "/code/api/.claude/worktrees/login"), at: ago(45))
+        s.board.apply(HookEvent(name: "Stop", sessionID: "docs", pid: 3, cwd: "/code/docs"), at: ago(190))
+        if asking {
+            s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "blog", pid: 4, cwd: "/code/blog", tool: "Bash", detail: "npm run db:migrate"), at: ago(125))
+            s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        }
+        s.census = Census(
+            owners: [.tests: .init(bytes: 9 * gb, cores: 7), .claude: .init(bytes: 7 * gb, cores: 2), .app("Chrome"): .init(bytes: 6 * gb, cores: 0.6),
+                     .app("Slack"): .init(bytes: 2 * gb, cores: 0.1)],
+            tests: [.init(runner: "vitest", project: "shop", sessionPID: 1, count: 3, load: .init(bytes: 9 * gb, cores: 7))],
+            sessions: [1: .init(bytes: 11 * gb, cores: 8), 2: .init(bytes: 2 * gb, cores: 0.4)])
+        return s
+    }
+
+    @MainActor private static func panels() -> CGImage? {
+        _ = NSApplication.shared
+        var following = sample(asking: false), long = sample(), offline = Snapshot(now: Date())
+        following.followed = "shop"
+        long.board.resolve(long.board.waiting[0].requests[0].id)
+        long.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api/.claude/worktrees/login", tool: "Bash",
+                                   detail: (1...30).map { "curl -s https://example.com/step/\($0)" }.joined(separator: "\n")), at: Date())
+        long.answerable = Set(long.board.waiting.flatMap { $0.requests.map(\.id) })
+        long.isArmed = false
+        offline.isConnected = false
+        let columns: [[(Subject, Snapshot)]] = [
+            [(.sessions, sample()), (.usage, sample()), (.sessions, offline)], [(.cpu, sample()), (.memory, sample())],
+            [(.sessions, following), (.memory, following)], [(.sessions, long), (.usage, offline)],
+        ]
+        let images = columns.map { $0.compactMap { picture(of: Story.tell($0.0, $0.1)) } }
+        let gap = 40.0, column = DetailView.width * 2 + gap
+        let height = images.map { $0.reduce(gap) { $0 + Double($1.height) + gap } }.max() ?? 0
+        guard let cg = CGContext(data: nil, width: Int(column * Double(images.count) + gap), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        cg.setFillColor(.hex(0x4BA3A6))
+        cg.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        for (i, list) in images.enumerated() {
+            var top = height - gap
+            for image in list {
+                top -= Double(image.height)
+                cg.draw(image, in: CGRect(x: gap + Double(i) * column, y: top, width: Double(image.width), height: Double(image.height)))
+                top -= gap
+            }
+        }
+        return cg.makeImage()
+    }
+
+    @MainActor private static func picture(of detail: Detail) -> CGImage? {
+        let view = DetailView(frame: .zero)
+        view.show(detail)
+        let size = view.frame.size
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        bitmap.size = size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap.cgImage
     }
 
     private static func sheet(_ rows: [[Art.Picture]], scale: Double) -> CGImage? {

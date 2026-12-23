@@ -29,4 +29,6 @@ enum Layout {
     static let pillGap = 1.0
     static let cpuX = 5.0, memoryX = 34.0
     static let mascotX = 3.0, burstX = 30.0
+    /// Where one click area ends and the next one begins, inside each ear.
+    static let leftSplit = 32.0, rightSplit = 30.0
 }

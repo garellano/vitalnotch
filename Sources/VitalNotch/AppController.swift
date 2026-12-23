@@ -13,6 +13,8 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         static let plugged = 2.0, battery = 5.0
         /// Seconds between checks for Claude sessions that died without saying goodbye.
         static let prune = 30.0
+        /// Time to answer in the terminal before the panel opens for the same question.
+        static let courtesy = 1.5
     }
 
     private let cpu = CPUSampler(), memory = MemorySampler()
@@ -22,17 +24,24 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private var panels: [NotchPanel] = []
     private var board = SessionBoard()
     private var scene = Scene()
-    private var week: UsageLimit? = AppController.savedWeek()
+    private var cores = CPUSampler.Sample(cores: [], performanceCores: 0)
+    private var memorySample = MemorySample(usedBytes: 0, totalBytes: 0)
+    private var history = History()
+    private var swapMinuteAgo: (at: Date, bytes: UInt64)?
+    private var swapIsGrowing = false
+    private var limits: [UsageLimit.Window: UsageLimit] = AppController.savedLimits()
+    private let detail = DetailController()
+    /// Permission requests that Claude Code is still holding open for an answer from here.
+    private var questions: [UUID: Question] = [:]
+    private var announced: Set<UUID> = []
+    private var cpuSentinel = Sentinel(), memorySentinel = Sentinel()
     private var lastPrune = Date.distantPast
     private var screensAwake = true
     private var onBattery = AppController.isOnBattery()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            server = try EventServer { [weak self] event, question in
-                question?.passToTerminal()
-                self?.receive(event)
-            }
+            server = try EventServer { [weak self] event, question in self?.receive(event, question) }
         } catch EventServer.Failure.alreadyRunning {
             print("VitalNotch is already running.")
             exit(0)
@@ -42,6 +51,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         }
         _ = cpu.sample()
         observeSystem()
+        connectDetail()
         rebuildPanels()
         updateMood()
         startVitals()
@@ -55,20 +65,37 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     private func startVitals() {
         guard screensAwake else { return }
-        let interval = onBattery ? Pace.battery : Pace.plugged
+        let interval = onBattery && !detail.isOpen ? Pace.battery : Pace.plugged
         vitals.start(every: interval, leeway: interval / 10) { [weak self] in self?.readVitals() }
     }
 
     private func readVitals() {
-        scene.set(cpu: cpu.sample())
-        scene.set(memory: memory.sample())
+        let now = Date()
+        cores = cpu.sample()
+        memorySample = memory.sample()
+        history.add(cores.total, at: now)
+        scene.set(cpu: cores)
+        scene.set(memory: memorySample)
+        watchSwap(now)
         checkSessions()
         show()
+        detail.count()
+        detail.refresh()
+        if cpuSentinel.observe(trouble: cores.total >= 90, at: now) { announce(.cpu) }
+        if memorySentinel.observe(trouble: memorySample.level == .critical, at: now) { announce(.memory) }
+    }
+
+    private func watchSwap(_ now: Date) {
+        let bytes = memorySample.swapUsedBytes
+        guard let before = swapMinuteAgo else { return swapMinuteAgo = (now, bytes) }
+        guard now.timeIntervalSince(before.at) >= 60 else { return }
+        swapIsGrowing = bytes > before.bytes + 100 << 20
+        swapMinuteAgo = (now, bytes)
     }
 
     private func checkSessions() {
         let now = Date()
-        scene.weekPercent = week.map { $0.percent(at: now).rounded() }
+        scene.weekPercent = limits[.week].map { $0.percent(at: now).rounded() }
         if !board.waiting.isEmpty {
             board.clearRequests { session, request in
                 request.tool == "Bash" && request.detail.map { ProcessProbe.isRunning($0, under: session.pid) } == true
@@ -84,18 +111,105 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     // MARK: Claude
 
-    private func receive(_ event: HookEvent) {
-        if let usage = event.week {
-            let merged = week?.merged(with: usage) ?? usage
-            if merged != week {
-                week = merged
-                Self.save(merged)
-                scene.weekPercent = merged.percent(at: Date()).rounded()
+    private func receive(_ event: HookEvent, _ question: Question?) {
+        log.debug("event \(event.name, privacy: .public) \(event.tool ?? "", privacy: .public) pid \(event.pid) session \(event.sessionID.prefix(8), privacy: .public)")
+        if let question, !ProcessProbe.isInteractive(event.pid) { return question.passToTerminal() }
+        update(.week, with: event.week)
+        update(.fiveHours, with: event.fiveHours)
+        board.apply(event, at: Date())
+        if let question {
+            guard let id = board.sessions[event.sessionID]?.requests.last?.id else { return question.passToTerminal() }
+            questions[id] = question
+            // The prompt in the terminal outlives the hook, so only the buttons go away.
+            question.onGone = { [weak self] in
+                self?.questions[id] = nil
+                self?.detail.refresh()
             }
         }
-        log.debug("event \(event.name, privacy: .public) \(event.tool ?? "", privacy: .public) pid \(event.pid) session \(event.sessionID.prefix(8), privacy: .public)")
-        board.apply(event, at: Date())
         updateMood()
+    }
+
+    private func update(_ window: UsageLimit.Window, with usage: UsageLimit?) {
+        guard let usage else { return }
+        let merged = limits[window]?.merged(with: usage) ?? usage
+        guard merged != limits[window] else { return }
+        limits[window] = merged
+        Self.save(limits)
+        if window == .week { scene.weekPercent = merged.percent(at: Date()).rounded() }
+    }
+
+    /// Drops questions that were answered somewhere else, and announces new ones.
+    private func syncQuestions() {
+        let pending = Set(board.waiting.flatMap { $0.requests.map(\.id) })
+        for (id, question) in questions where !pending.contains(id) {
+            question.passToTerminal()
+            questions[id] = nil
+        }
+        if pending.isEmpty, !announced.isEmpty { detail.retreatFromSessions() }
+        announced.formIntersection(pending)
+        for id in pending.subtracting(announced) {
+            announced.insert(id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Pace.courtesy) { [weak self] in
+                guard let self, self.board.waiting.contains(where: { $0.requests.contains { $0.id == id } }) else { return }
+                self.announce(.sessions)
+            }
+        }
+    }
+
+    private func answer(_ id: UUID, _ decision: Question.Decision) {
+        guard let question = questions.removeValue(forKey: id) else { return }
+        question.answer(decision)
+        board.resolve(id)
+        updateMood()
+    }
+
+    // MARK: Panel
+
+    private func connectDetail() {
+        detail.snapshot = { [weak self] in
+            var s = Snapshot(now: Date())
+            guard let self else { return s }
+            s.cpu = cores
+            s.history = history
+            s.memory = memorySample
+            s.swapIsGrowing = swapIsGrowing
+            s.week = limits[.week]
+            s.fiveHours = limits[.fiveHours]
+            s.board = board
+            s.answerable = Set(questions.filter { $0.value.isOpen }.keys)
+            s.isConnected = Self.isConnected()
+            return s
+        }
+        detail.perform = { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .allow(let id): answer(id, .allow)
+            case .deny(let id): answer(id, .deny)
+            case .goToSession(let id): board.sessions[id].map(Destination.session)
+            case .openUsagePage: Destination.usagePage()
+            case .openActivityMonitor: Destination.activityMonitor()
+            case .follow: break
+            }
+        }
+        detail.onChange = { [weak self] subject, anchor in
+            guard let self else { return }
+            for panel in panels { panel.notchView.mark(panel === anchor ? subject : nil) }
+            if onBattery { startVitals() }
+        }
+    }
+
+    /// Opens on the screen where the user is.
+    private func announce(_ subject: Subject) {
+        // A question from Claude matters more than a busy laptop.
+        guard screensAwake, subject == .sessions || !detail.isOpen else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let panel = panels.first(where: { $0.screen?.frame.contains(mouse) == true }) ?? panels.first else { return }
+        detail.announce(subject, on: panel)
+    }
+
+    private static func isConnected() -> Bool {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("VitalNotch/bin/vitalnotch-hook").path)
     }
 
     private func updateMood() {
@@ -112,7 +226,9 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             scene.pose = 0
             startPoses()
         }
+        syncQuestions()
         show()
+        detail.refresh()
     }
 
     private func startPoses() {
@@ -130,8 +246,14 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private func show() { for panel in panels { panel.notchView.show(scene) } }
 
     private func rebuildPanels() {
+        detail.close()
         panels.forEach { $0.close() }
         panels = NSScreen.screens.map(NotchPanel.init)
+        for panel in panels {
+            panel.notchView.onClick = { [weak self, weak panel] subject in
+                if let panel { self?.detail.toggle(subject, on: panel) }
+            }
+        }
         show()
         panels.forEach { $0.orderFrontRegardless() }
     }
@@ -143,6 +265,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             startVitals()
         } else {
             vitals.stop()
+            detail.close()
         }
         startPoses()
     }
@@ -182,13 +305,15 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     // MARK: Storage
 
-    private static let weekKey = "weeklyUsage"
+    private static let limitsKey = "claudeLimits"
 
-    private static func savedWeek() -> UsageLimit? {
-        UserDefaults.standard.data(forKey: weekKey).flatMap { try? JSONDecoder().decode(UsageLimit.self, from: $0) }
+    private static func savedLimits() -> [UsageLimit.Window: UsageLimit] {
+        let saved = UserDefaults.standard.data(forKey: limitsKey).flatMap { try? JSONDecoder().decode([String: UsageLimit].self, from: $0) } ?? [:]
+        return Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in UsageLimit.Window(rawValue: key).map { ($0, value) } })
     }
 
-    private static func save(_ week: UsageLimit) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(week), forKey: weekKey)
+    private static func save(_ limits: [UsageLimit.Window: UsageLimit]) {
+        let plain = Dictionary(uniqueKeysWithValues: limits.map { ($0.key.rawValue, $0.value) })
+        UserDefaults.standard.set(try? JSONEncoder().encode(plain), forKey: limitsKey)
     }
 }

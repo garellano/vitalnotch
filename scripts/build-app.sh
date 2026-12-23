@@ -24,6 +24,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>VitalNotch uses this to bring the terminal tab of a Claude session to the front.</string>
 </dict></plist>
 PLIST
 codesign --force --sign - "$app/Contents/Helpers/vitalnotch-hook"

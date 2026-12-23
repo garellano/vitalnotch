@@ -15,6 +15,19 @@ case "--sample":
     let cores = cpu.sample(), memory = MemorySampler().sample()
     print("cpu \(Int(cores.total))%  cores \(cores.cores.map { Int($0) })  performance \(cores.performanceCores)")
     print("memory \(Int(memory.percent))% of \(memory.totalBytes >> 30) GB  swap \(memory.swapUsedBytes >> 20) MB  pressure \(memory.pressure)  level \(memory.level)")
+case "--census":
+    // Who uses the machine, to compare against Activity Monitor.
+    let taker = CensusTaker()
+    _ = taker.take()
+    Thread.sleep(forTimeInterval: 2)
+    let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), census = taker.take()
+    print(String(format: "took %.1f ms", Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6))
+    func line(_ name: String, _ load: Census.Load) {
+        print(name.padding(toLength: 44, withPad: " ", startingAt: 0), String(format: "%6.2f GB %6.2f cores", Double(load.bytes) / 1_073_741_824, load.cores))
+    }
+    for (owner, load) in census.owners.sorted(by: { $0.value.bytes > $1.value.bytes }).prefix(12) { line(owner.name, load) }
+    for run in census.tests { line("  \(run.runner) ×\(run.count) in \(run.project), session \(run.sessionPID ?? 0)", run.load) }
+    for (pid, load) in census.sessions.sorted(by: { $0.value.bytes > $1.value.bytes }) { line("  session \(pid)", load) }
 case "--bench":
     // Cost of each step of a tick. The app must stay invisible in Activity Monitor.
     let cpu = CPUSampler(), memory = MemorySampler()
@@ -27,6 +40,9 @@ case "--bench":
     }
     bench("read cpu") { _ = cpu.sample() }
     bench("read memory") { _ = memory.sample() }
+    let taker = CensusTaker()
+    _ = taker.take()
+    bench("census (panel)") { _ = taker.take() }
     bench("draw cpu") { _ = Art.cpu(load).image(scale: 2) }
     bench("draw memory") { _ = Art.memory(percent: 70, level: .fine).image(scale: 2) }
     bench("draw burst") { _ = Art.burst(percent: 62).image(scale: 2) }

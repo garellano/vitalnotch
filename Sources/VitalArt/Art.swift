@@ -102,7 +102,7 @@ public enum Art {
         }
     }
 
-    static func color(_ level: Level) -> UInt32 {
+    public static func color(_ level: Level) -> UInt32 {
         switch level {
         case .light: Ink.mint
         case .fine: Ink.cream
