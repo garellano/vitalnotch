@@ -76,8 +76,8 @@ import VitalCore
         announce(.sessions)
         defer { controller.close() }
         for title in ["Allow once", "Deny"] {
-            let button = try #require(button(title)), found = try contrast(button)
-            #expect(!button.isEnabled && found >= 4.5, "\(title): \(found)")
+            let sleeping = try #require(button(title)), found = try contrast(sleeping)
+            #expect(!sleeping.isEnabled && found >= 4.5, "\(title): \(found)")
         }
     }
 

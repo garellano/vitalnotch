@@ -1,0 +1,38 @@
+name: Tests
+
+# macOS minutes are scarce in a private repository, so only what can break the app starts a run.
+on:
+  pull_request:
+    paths-ignore: ["docs/**", "**.md", "LICENSE"]
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md", "LICENSE"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: shellcheck --severity=warning scripts/*.sh
+
+  app:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift test
+      # The release build leaves out the test hooks of the helper, so it is worth building too.
+      - run: scripts/build-app.sh
+      - run: codesign --verify --deep --strict dist/VitalNotch.app
