@@ -22,6 +22,10 @@ identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's
 ARCHS="arm64 x86_64" SIGN_IDENTITY="$identity" scripts/build-app.sh
 version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
 
+for file in MacOS/VitalNotch Helpers/vitalnotch-hook; do
+    if LC_ALL=C grep -aqF "$HOME" "$app/Contents/$file"; then die "$file contains paths of this Mac"; fi
+done
+
 pack() { rm -f "$zip" && ditto -c -k --keepParent "$app" "$zip"; }
 pack
 answer=$(xcrun notarytool submit "$zip" --keychain-profile "$profile" --wait --output-format json)

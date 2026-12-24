@@ -14,6 +14,8 @@ rm -rf dist/VitalNotch.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
 cp "$bin/VitalNotch" "$app/Contents/MacOS/"
 cp "$bin/vitalnotch-hook" "$app/Contents/Helpers/"
+# The debug symbols name the folders of whoever built it, and nobody else has the files they point to.
+strip -Sx "$app/Contents/MacOS/VitalNotch" "$app/Contents/Helpers/vitalnotch-hook"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
