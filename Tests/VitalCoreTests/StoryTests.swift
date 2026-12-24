@@ -207,3 +207,15 @@ private extension Detail {
     #expect(bars.count == 24 && bars.dropLast().allSatisfy { $0.map { (30...70).contains($0) } == true })
     #expect(History().bars(24, at: now).allSatisfy { $0 == nil })
 }
+
+/// The user approved a call in the terminal and it runs for minutes. Then somebody else asks.
+@Test(arguments: ["a", "b"]) func anAnsweredQuestionDoesNotHideTheNextOne(session: String) throws {
+    var s = Snapshot(now: now.addingTimeInterval(121))
+    s.board.apply(event("PermissionRequest", "a", tool: "mcp__ci__deploy"), at: now)
+    s.board.apply(event("PermissionRequest", session, tool: "Bash", input: ["command": "git push"]), at: now.addingTimeInterval(120))
+    let live = try #require(s.board.sessions[session]?.requests.last?.id)
+    #expect(Story.tell(.sessions, s).texts.contains("deploy"), "without anybody to answer, the oldest one is on top")
+    s.answerable = [live]
+    let detail = Story.tell(.sessions, s)
+    #expect(detail.texts.contains("git push") && detail.buttonList.contains { $0.action == .allow(live) })
+}

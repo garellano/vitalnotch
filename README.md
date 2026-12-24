@@ -89,7 +89,7 @@ To start it with your Mac, add it in **System Settings → General → Login Ite
 
 ## Connect Claude Code
 
-Run this in the same folder. The first command only shows what would change.
+You need Claude Code 2.1.335 or later. Run this in the same folder. The first command only shows what would change.
 
 ```sh
 scripts/claude-integration.sh preview
@@ -127,6 +127,19 @@ for API keys.
 
 </details>
 
+## Update
+
+Quit VitalNotch first: macOS stops an app whose files change while it runs. Then, in the same folder:
+
+```sh
+git pull
+scripts/build-app.sh
+rm -rf /Applications/VitalNotch.app
+cp -R dist/VitalNotch.app /Applications/
+scripts/claude-integration.sh install
+open /Applications/VitalNotch.app
+```
+
 ## Everyday use
 
 | To do this | Do this |
@@ -147,8 +160,8 @@ Claude Code keeps asking in the terminal at the same time, and the first answer 
 - **Only this once.** There is no "always allow", so nothing is approved for later.
 - **The whole request is there,** and the folder where it would run. A long one scrolls, and the panel says how many lines
   it has. Read to the end before you allow it. If a part cannot be shown, "Allow once" is not offered.
-- **No tricks.** Hidden characters are spelled out, real line breaks are marked with `↵`, and a link shows the file it
-  leads to.
+- **No tricks.** Hidden characters are spelled out, and so are the usual lookalikes, such as a Cyrillic `о` in `docker`.
+  Real line breaks are marked with `↵`, and a space at the edge of a line with `␣`. A link shows the file it leads to.
 - **No accidents.** The buttons wake up after one second, and Return does nothing.
 - **It fails safe.** If VitalNotch is closed or crashes, the terminal works as if it had never been there.
 
@@ -181,7 +194,7 @@ Native Swift and AppKit, with no dependencies.
 | `VitalNotch` | Windows, timers and the event socket |
 | `vitalnotch-hook` | Small C helper that Claude Code runs on each event |
 
-Run the tests with `swift test`. The app itself, `dist/VitalNotch.app/Contents/MacOS/VitalNotch`, has a few options:
+Run the tests with `swift test` and `scripts/test-integration.sh`. The app itself, `dist/VitalNotch.app/Contents/MacOS/VitalNotch`, has a few options:
 
 | Option | What it does |
 | --- | --- |

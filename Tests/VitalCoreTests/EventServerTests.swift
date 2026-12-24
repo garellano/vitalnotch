@@ -2,13 +2,22 @@ import Foundation
 import Testing
 @testable import VitalCore
 
+#if DEBUG
+private let helperUsesTestSocket = true
+#else
+/// A release helper only knows the real socket, so these tests would talk to the app in use.
+private let helperUsesTestSocket = false
+#endif
+
 /// Runs the real C helper against a real socket, the same way Claude Code does.
-@MainActor @Suite(.serialized) struct EventServerTests {
+@MainActor @Suite(.serialized, .enabled(if: helperUsesTestSocket)) final class EventServerTests {
     private final class Inbox { var items: [(HookEvent, Question?)] = [] }
 
     private let path = "/tmp/vitalnotch-test-\(UUID().uuidString.prefix(8)).sock"
     /// SwiftPM puts every product of a build next to the test bundle.
     private let helper = Bundle(for: Inbox.self).bundleURL.deletingLastPathComponent().appendingPathComponent("vitalnotch-hook")
+
+    deinit { unlink(path + ".lock") }
 
     private func run(_ event: String, _ json: String, _ environment: [String: String] = [:]) throws -> (Process, Pipe) {
         let process = Process(), input = Pipe(), output = Pipe()
@@ -141,5 +150,33 @@ import Testing
         server.stop()
         FileManager.default.createFile(atPath: path, contents: nil) // what a crash leaves behind
         try EventServer(path: path) { _, _ in }.stop()
+    }
+
+    @Test func twoCopiesThatStartTogetherDoNotShareTheSocket() async {
+        final class Copies: @unchecked Sendable { var running: [EventServer] = []; let lock = NSLock() }
+        for _ in 0..<100 {
+            let copies = Copies(), path = path
+            await withTaskGroup(of: Void.self) { group in
+                for _ in 0..<2 {
+                    group.addTask {
+                        if let copy = try? EventServer(path: path, onEvent: { _, _ in }) { copies.lock.withLock { copies.running.append(copy) } }
+                    }
+                }
+            }
+            #expect(copies.running.count == 1)
+            copies.running.forEach { $0.stop() }
+        }
+    }
+
+    /// The main thread may be busy, and a script has nobody to answer in the terminal.
+    @Test func aBusyAppDoesNotHoldAScript() throws {
+        let inbox = Inbox(), server = try EventServer(path: path, canAsk: { _ in false }) { inbox.items.append(($0, $1)) }
+        defer { server.stop() }
+        let (process, output) = try run("PermissionRequest", Self.request)
+        let deadline = Date().addingTimeInterval(2)
+        while process.isRunning, Date() < deadline { usleep(10_000) } // keeps the main thread
+        #expect(!process.isRunning && inbox.items.isEmpty)
+        process.terminate()
+        #expect(output.fileHandleForReading.readDataToEndOfFile().isEmpty)
     }
 }

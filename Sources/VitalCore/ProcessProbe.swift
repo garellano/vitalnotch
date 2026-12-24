@@ -6,10 +6,18 @@ public enum ProcessProbe {
     public static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 
     /// True when `parent` has a direct child whose arguments contain `command`. Claude Code runs an
-    /// approved shell command as a child process, which is the only sign that the user said yes.
-    public static func isRunning(_ command: String, under parent: Int32) -> Bool {
+    /// approved shell command as a child process, which is the only sign that the user said yes. One that was
+    /// running before the question, such as `test:watch` when Claude asks for `test`, says nothing.
+    public static func isRunning(_ command: String, under parent: Int32, since asked: Date) -> Bool {
         guard let needle = needle(in: command) else { return false }
-        return children(of: parent).contains { rawArguments(of: $0)?.range(of: needle) != nil }
+        return children(of: parent).contains { startTime(of: $0).map { $0 >= asked } == true && rawArguments(of: $0)?.range(of: needle) != nil }
+    }
+
+    static func startTime(of pid: Int32) -> Date? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
     }
 
     /// Whether a person can answer this session. `claude -p` denies what it cannot ask, so holding

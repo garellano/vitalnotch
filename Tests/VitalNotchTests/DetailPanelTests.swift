@@ -121,6 +121,33 @@ import VitalCore
         #expect(controller.isOpen && button("Allow once")?.isEnabled == true)
     }
 
+    /// Laying out a long request takes a while, and nobody can read it until then.
+    @Test func theWaitStartsWhenTheRequestIsOnScreen() async throws {
+        var s = Gallery.sample()
+        controller.snapshot = {
+            s.now = Date()
+            return s
+        }
+        announce(.sessions)
+        defer { controller.close() }
+        s.board.resolve(s.board.waiting[0].requests[0].id)
+        let file = String(repeating: "    let value = compute(input, factor: 42) // keep\n", count: 6000)
+        s.board.apply(HookEvent(name: "PermissionRequest", sessionID: "api", pid: 2, cwd: "/code/api", tool: "Bash", detail: file), at: Date())
+        s.answerable = Set(s.board.waiting.flatMap { $0.requests.map(\.id) })
+        controller.refresh()
+        let shown = ContinuousClock.now
+        while button("Allow once")?.isEnabled == false, ContinuousClock.now - shown < .seconds(8) { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(button("Allow once")?.isEnabled == true && ContinuousClock.now - shown >= .milliseconds(950))
+    }
+
+    /// Only the user can give the keyboard to the panel, by opening it.
+    @Test func pressingAButtonLeavesTheKeyboardWhereItIs() throws {
+        announce(.sessions)
+        defer { controller.close() }
+        #expect(try #require(controller.window).becomesKeyOnlyIfNeeded)
+        #expect(try #require(button("Allow once")).needsPanelToBecomeKey == false)
+    }
+
     /// The clock in the panel moves on while somebody reads a long command.
     @Test func aLongCommandScrollsAndKeepsItsPlace() async throws {
         var s = Gallery.sample(asking: false), later = 0.0

@@ -59,59 +59,59 @@ public struct HookEvent: Equatable, Sendable {
         )
         apiTime = (body["cost"] as? [String: Any])?["total_api_duration_ms"] as? Double
         if let input { describe(input) } else { isComplete = body["tool_input"] == nil }
+        // Swift takes some different names for the same one, such as `Key` with a Kelvin sign, and keeps only one of them.
+        if let all = body["tool_input"] as? NSDictionary, all.count != input?.count { isComplete = false }
     }
 
     private mutating func describe(_ input: [String: Any]) {
         // Bash has a summary by Claude and a time limit, which do not change what gets approved.
         // In any other tool the same names can carry real content, so everything is listed by name.
         let isBash = tool == "Bash"
+        var links = name.hasPrefix("Permission") ? LinkFinder(cwd: cwd) : nil
         if isBash { detail = input["command"] as? String }
         for key in input.keys.sorted() where !isBash || !["command", "description", "timeout"].contains(key) {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
                 CFGetTypeID(value) == CFBooleanGetTypeID() ? (value.boolValue ? "true" : "false") : value.stringValue
             } ?? Self.json(input[key])
-            guard let text, !key.contains(where: \.isNewline) else {
+            // With spaces, a name could pretend to be another field, or the note about where a link leads.
+            guard let text, !key.unicodeScalars.contains(where: \.properties.isWhitespace) else {
                 isComplete = false
                 continue
             }
-            extras.append("\(key): \(text)")
-            if name.hasPrefix("Permission"), ["file_path", "notebook_path", "path"].contains(key) { follow(text, key) }
+            extras.append(text.isEmpty ? "\(key):" : "\(key): \(text)")
+            if links != nil { follow(input[key], key, with: &links!) }
         }
+        if links?.gaveUp == true { isComplete = false }
         if isBash, detail == nil { isComplete = false }
     }
 
     /// For lists and objects. Without the check, a number that JSON cannot write would crash the app.
     private static func json(_ value: Any?) -> String? {
         if value is NSNull { return "null" }
-        guard let value, JSONSerialization.isValidJSONObject(value),
+        guard let value, isShallow(value), JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    /// A project can bring a link with a harmless name that leads to a private file.
-    private mutating func follow(_ path: String, _ key: String) {
-        let full = path.hasPrefix("/") ? path : (cwd ?? "") + "/" + path
-        guard let target = Self.destination(of: full) else {
+    /// Notes where the text leads, if that is not where it says.
+    private mutating func follow(_ value: Any?, _ key: String, with links: inout LinkFinder) {
+        if let list = value as? [Any] { return list.forEach { follow($0, key, with: &links) } }
+        if let object = value as? [String: Any] { return object.values.forEach { follow($0, key, with: &links) } }
+        guard let text = value as? String else { return }
+        switch links.lead(of: text, isPath: ["file_path", "notebook_path", "path"].contains(key)) {
+        case .to(let target): extras.append("\(key) leads to: \(target)")
+        case .unknown:
             extras.append("\(key) leads to: unknown")
             isComplete = false
-            return
+        case nil: break
         }
-        // /tmp and /var are links on every Mac.
-        if target != full, target != "/private" + full { extras.append("\(key) leads to: \(target)") }
     }
 
-    /// Where a path really is, even if its last parts do not exist yet. Nil if that cannot be told.
-    static func destination(of path: String) -> String? {
-        var existing = path, missing: [String] = []
-        while true {
-            if let real = realpath(existing, nil) {
-                defer { free(real) }
-                return ([String(cString: real)] + missing).joined(separator: "/")
-            }
-            var info = stat()
-            guard errno == ENOENT, lstat(existing, &info) != 0, existing.count > 1 else { return nil }
-            missing.insert((existing as NSString).lastPathComponent, at: 0)
-            existing = (existing as NSString).deletingLastPathComponent
-        }
+    /// Writing deep nesting needs more stack than a background thread has.
+    private static func isShallow(_ value: Any, levels: Int = 64) -> Bool {
+        guard levels > 0 else { return false }
+        if let list = value as? [Any] { return list.allSatisfy { isShallow($0, levels: levels - 1) } }
+        if let object = value as? [String: Any] { return object.values.allSatisfy { isShallow($0, levels: levels - 1) } }
+        return true
     }
 }

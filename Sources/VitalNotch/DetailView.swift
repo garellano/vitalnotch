@@ -187,7 +187,10 @@ private final class CodePage: NSView {
         let font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         var y = 0.0, lines = 0, texts: [(NSTextStorage, NSLayoutManager, CGRect)] = []
         for box in boxes {
-            let storage = NSTextStorage(attributedString: inOrder(box, font, .white, .byCharWrapping)), layout = NSLayoutManager()
+            // TextKit gives no room to a space or a tab that does not fit in its line, as if it did not exist.
+            // This kind of space always takes its place, and a real one never gets here: the story spells it out.
+            let solid = box.replacingOccurrences(of: "\t", with: "    ", options: .literal).replacingOccurrences(of: " ", with: "\u{A0}", options: .literal)
+            let storage = NSTextStorage(attributedString: inOrder(solid, font, .white, .byCharWrapping)), layout = NSLayoutManager()
             let container = NSTextContainer(size: CGSize(width: width - 2 * Self.margin.width, height: .greatestFiniteMagnitude))
             container.lineFragmentPadding = Label.padding
             layout.addTextContainer(container)
@@ -217,6 +220,23 @@ private final class CodePage: NSView {
             let origin = CGPoint(x: box.minX + Self.margin.width, y: box.minY + Self.margin.height)
             let inSight = layout.glyphRange(forBoundingRect: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y), in: layout.textContainers[0])
             layout.drawGlyphs(forGlyphRange: inSight, at: origin)
+            markEdges(of: layout, inSight, at: origin)
+        }
+    }
+
+    /// Where a long line continues on the next one, a space at the edge would go unnoticed: `rm /tmp /old` would
+    /// look like `rm /tmp/old`.
+    private func markEdges(of layout: NSLayoutManager, _ glyphs: NSRange, at origin: CGPoint) {
+        guard let storage = layout.textStorage, storage.length > 0 else { return }
+        let text = storage.string as NSString, container = layout.textContainers[0], style = storage.attributes(at: 0, effectiveRange: nil)
+        layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, line, _ in
+            for (glyph, neighbor) in [(line.location, line.location - 1), (NSMaxRange(line) - 1, NSMaxRange(line))] {
+                guard neighbor >= 0, neighbor < layout.numberOfGlyphs else { continue }
+                let (i, j) = (layout.characterIndexForGlyph(at: glyph), layout.characterIndexForGlyph(at: neighbor))
+                guard text.character(at: i) == 0xA0, text.character(at: j) != 0x0A else { continue }
+                let place = layout.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                NSAttributedString(string: "␣", attributes: style).draw(at: CGPoint(x: origin.x + place.minX, y: origin.y + place.minY))
+            }
         }
     }
 

@@ -91,11 +91,12 @@ public enum Story {
                 .code(["scripts/claude-integration.sh install"]),
             ])
         }
-        guard let first = ranked.first else {
+        let question = question(s)
+        guard let first = question?.session ?? ranked.first else {
             return Detail(title: "No Claude sessions", tone: .plain, blocks: [.text("Sessions show up here when they do something.")])
         }
         var detail = Detail(title: "", tone: .plain, blocks: [])
-        if let request = first.requests.first {
+        if let request = question?.request {
             detail.title = "\(first.title) needs you"
             detail.tone = .caution
             detail.blocks = ask(first, request, s)
@@ -127,6 +128,13 @@ public enum Story {
             }
         }
         return detail
+    }
+
+    /// The question on top: the oldest one that can be answered from here. One that was approved in the terminal
+    /// stays on the board while its tool runs, and must not hide somebody who is still waiting.
+    public static func question(_ s: Snapshot) -> (session: SessionBoard.Session, request: SessionBoard.Request)? {
+        let all = s.board.waiting.flatMap { session in session.requests.map { (session: session, request: $0) } }
+        return all.filter { s.answerable.contains($0.request.id) }.min { $0.request.askedAt < $1.request.askedAt } ?? all.first
     }
 
     private static func ask(_ session: SessionBoard.Session, _ request: SessionBoard.Request, _ s: Snapshot) -> [Detail.Block] {
@@ -305,20 +313,46 @@ public enum Story {
         return "\(format(date, "EEEE")) \(part)"
     }
 
-    /// Characters that print nothing, or that reverse the text after them, could hide part of a command.
+    /// Letters of Cyrillic and Greek that look like the ones of English.
+    private static let twins = Set("аеорсухіјѕһԁԛԝАВЕКМНОРСТУХІЈЅԚԜονρυκΑΒΕΖΗΙΚΜΝΟΡΤΥΧ".unicodeScalars)
+
+    /// Twins in words that could be read as English, such as `docker` with a Cyrillic `о`. One letter that English
+    /// does not have gives a word away, so text that is really in another language stays as it is.
+    private static func impostors(in text: [Unicode.Scalar]) -> Set<Int> {
+        func isForeign(_ scalar: Unicode.Scalar) -> Bool { (0x370...0x52F).contains(scalar.value) && !twins.contains(scalar) }
+        guard text.contains(where: twins.contains) else { return [] }
+        let isEnglish = !text.contains(where: isForeign)
+        var found = Set<Int>()
+        // A chunk has no spaces, like an address. A word has only letters.
+        for chunk in text.indices.split(whereSeparator: { text[$0].properties.isWhitespace }) {
+            let hasEnglish = isEnglish || text[chunk.first!] == "-" || chunk.contains { text[$0].isASCII && (text[$0].properties.isAlphabetic || text[$0].properties.numericType != nil) }
+            guard hasEnglish else { continue }
+            for word in chunk.split(whereSeparator: { !text[$0].properties.isAlphabetic }) where word.allSatisfy({ text[$0].isASCII || twins.contains(text[$0]) }) {
+                found.formUnion(word.filter { !text[$0].isASCII })
+            }
+        }
+        return found
+    }
+
+    /// Characters that print nothing, that reverse the text after them or that pass for others could hide part of a command.
     static func visible(_ text: String) -> String {
+        // The usual case, and this runs each time that the panel is drawn.
+        if text.utf8.allSatisfy({ (0x20..<0x7F).contains($0) || $0 == 0x0A || $0 == 0x09 }) { return text }
         var result = String.UnicodeScalarView()
-        for scalar in text.unicodeScalars {
+        let scalars = Array(text.unicodeScalars), impostors = impostors(in: scalars)
+        for (i, scalar) in scalars.enumerated() {
             let isHidden = switch scalar.properties.generalCategory {
             case .control: scalar != "\n" && scalar != "\t"
             case .format, .lineSeparator, .paragraphSeparator, .unassigned, .privateUse: true
             case .spaceSeparator: scalar != " "
             // Fillers and variation selectors, and the empty Braille pattern, which has a category of its own.
-            // The object placeholder looks like a space, and the arrow is what marks a real line break.
-            default: scalar.properties.isDefaultIgnorableCodePoint || ["\u{2800}", "\u{FFFC}", "↵"].contains(scalar)
+            // The object placeholder looks like a space, and the arrow and the open box are marks of the panel.
+            default: scalar.properties.isDefaultIgnorableCodePoint || impostors.contains(i)
+                || ["\u{2800}", "\u{FFFC}", "↵", "␣"].contains(scalar) || signs.contains(scalar)
             }
             if isHidden {
-                result.append(contentsOf: "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars)
+                // One by one: adding them together copies everything before them.
+                for mark in "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars { result.append(mark) }
             } else {
                 result.append(scalar)
             }
@@ -326,11 +360,22 @@ public enum Story {
         return String(result)
     }
 
+    /// They look like `-`, `/`, `:` and `;`, but no program reads them that way.
+    private static let signs: Set<Unicode.Scalar> = ["\u{2010}", "\u{2011}", "\u{2212}", "\u{2215}", "\u{2044}", "\u{A789}", "\u{2236}", "\u{37E}"]
+
     /// Without a mark, a new line looks like the rest of a long one, such as a comment.
-    private static func marked(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵\n") }
+    private static func marked(_ text: String) -> String {
+        var shown = visible(text).replacingOccurrences(of: "\n", with: "↵\n", options: .literal)
+        // Nothing comes after the last space to give it away.
+        if let last = shown.unicodeScalars.last, last == " " || last == "\t" {
+            shown.unicodeScalars.removeLast()
+            shown += last == " " ? "␣" : "⟨U+9⟩"
+        }
+        return shown
+    }
 
     /// For names, which never have a reason to contain a line break.
-    static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵") }
+    static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵", options: .literal) }
 }
 
 private func max(_ a: Detail.Tone, _ b: Detail.Tone) -> Detail.Tone { a == .critical || b == .critical ? .critical : b == .caution ? b : a }

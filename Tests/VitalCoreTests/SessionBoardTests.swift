@@ -88,3 +88,51 @@ func turnEventsClearQuestions(name: String) {
     #expect(SessionBoard.projectName("/Users/me/code/shop/.claude/worktrees/fix-login") == "shop")
     #expect(SessionBoard.projectName("/Users/me/code/shop") == "shop")
 }
+
+/// A subagent in the background asks. The main conversation ends its turn, or the user types the next prompt.
+@Test(arguments: ["Stop", "StopFailure", "UserPromptSubmit"])
+func theMainTurnDoesNotAnswerASubagent(name: String) {
+    var b = board([(0, event("PermissionRequest", agent: "bg", tool: "Bash", detail: "git push")), (1, event(name))])
+    #expect(b.waiting.first?.requests.map(\.detail) == ["git push"] && b.mood(at: t0 + 1) == .waiting)
+    b.release(b.waiting[0].requests[0].id)
+    b.apply(event(name), at: t0 + 2)
+    #expect(b.waiting.isEmpty, "a subagent that is gone does not wait forever")
+}
+
+@Test func anInterruptionEndsEveryQuestion() {
+    #expect(board([(0, event("PermissionRequest", agent: "bg", tool: "Bash")), (1, event("Interrupt"))]).waiting.isEmpty)
+}
+
+/// `test:watch` runs in the background when Claude asks to run `test`.
+@Test func onlyANewProcessMeansThatTheUserSaidYes() throws {
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: "/bin/sh")
+    child.arguments = ["-c", "sleep 20; : pnpm test:watch"]
+    let before = Date()
+    try child.run()
+    defer { child.terminate() }
+    Thread.sleep(forTimeInterval: 0.2)
+    #expect(ProcessProbe.isRunning("pnpm test", under: getpid(), since: before))
+    #expect(!ProcessProbe.isRunning("pnpm test", under: getpid(), since: Date()))
+}
+
+/// An MCP server asks for something and goes on working for minutes after the answer.
+@Test(arguments: ["elicitation_response", "elicitation_complete"])
+func answeringAServerEndsTheWait(type: String) {
+    var b = board([(0, event("PreToolUse", tool: "mcp__crm__sync"))])
+    func notify(_ type: String, _ seconds: Double) {
+        b.apply(HookEvent(name: "Notification", sessionID: "a", pid: 1, cwd: "/code/shop", notificationType: type), at: t0 + seconds)
+    }
+    notify("elicitation_dialog", 8)
+    #expect(b.mood(at: t0 + 8) == .waiting)
+    notify(type, 10)
+    #expect(b.mood(at: t0 + 10) == .working)
+    b.apply(event("PermissionRequest", tool: "Bash", detail: "git push"), at: t0 + 11)
+    notify(type, 12)
+    #expect(b.mood(at: t0 + 12) == .waiting, "a permission is another question")
+}
+
+/// Only a permission waits for an answer from here, so nothing would ever release the plan of a subagent.
+@Test func aPlanOfASubagentDoesNotStayForever() {
+    #expect(board([(0, event("PreToolUse", agent: "sub", tool: "ExitPlanMode")), (600, event("Stop"))]).waiting.isEmpty)
+}
