@@ -410,13 +410,14 @@ private final class RowView: NSView {
             }
             x = 34
         }
-        let note = text(row.note, 13, .regular, Shade.soft), noteWidth = note.size().width
+        let note = text(row.note, 13, .regular, Shade.soft), noteWidth: Double = note.size().width
         note.draw(at: CGPoint(x: bounds.width - noteWidth, y: 7))
         let title = NSMutableAttributedString(attributedString: text(row.title, 13, .semibold, .white))
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         title.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: title.length))
-        title.draw(with: CGRect(x: x, y: 7, width: bounds.width - x - noteWidth - 10, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let room: Double = bounds.width - x - noteWidth - 10
+        title.draw(with: CGRect(x: x, y: 7, width: room, height: 17), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
