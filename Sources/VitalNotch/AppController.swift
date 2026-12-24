@@ -41,7 +41,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
-            server = try EventServer { [weak self] event, question in self?.receive(event, question) }
+            server = try EventServer(canAsk: ProcessProbe.isInteractive) { [weak self] event, question in self?.receive(event, question) }
         } catch EventServer.Failure.alreadyRunning {
             print("VitalNotch is already running.")
             exit(0)
@@ -98,7 +98,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         scene.weekPercent = usage.limits[.week].map { $0.percent(at: now).rounded() }
         if !board.waiting.isEmpty {
             board.clearRequests { session, request in
-                request.tool == "Bash" && request.detail.map { ProcessProbe.isRunning($0, under: session.pid) } == true
+                request.tool == "Bash" && request.detail.map { ProcessProbe.isRunning($0, under: session.pid, since: request.askedAt) } == true
             }
             updateMood()
         }
@@ -113,7 +113,6 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     private func receive(_ event: HookEvent, _ question: Question?) {
         log.debug("event \(event.name, privacy: .public) \(event.tool ?? "", privacy: .public) pid \(event.pid) session \(event.sessionID.prefix(8), privacy: .public)")
-        if let question, !ProcessProbe.isInteractive(event.pid) { return question.passToTerminal() }
         if let week = event.week {
             log.debug("usage \(week.percent) resets \(week.resetsAt.timeIntervalSince1970) session \(event.sessionID.prefix(8), privacy: .public)")
         }
@@ -128,6 +127,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             // The prompt in the terminal outlives the hook, so only the buttons go away.
             question.onGone = { [weak self] in
                 self?.questions[id] = nil
+                self?.board.release(id)
                 self?.detail.refresh()
             }
         }
@@ -252,6 +252,12 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         }
         show()
         panels.forEach { $0.orderFrontRegardless() }
+        announceWaiting()
+    }
+
+    /// For questions that came while nobody could see them, or whose panel went away with its screen.
+    private func announceWaiting() {
+        if !board.waiting.isEmpty { announce(.sessions) }
     }
 
     private func setScreensAwake(_ awake: Bool) {
@@ -259,6 +265,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         screensAwake = awake
         if awake {
             startVitals()
+            announceWaiting()
         } else {
             vitals.stop()
             detail.close()

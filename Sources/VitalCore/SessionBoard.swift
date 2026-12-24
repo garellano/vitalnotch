@@ -16,6 +16,8 @@ public struct SessionBoard: Sendable {
         public var detail: String?
         public var extras: [String] = []
         public var isComplete = true
+        /// Nobody waits for an answer from here any more, so the next turn of the session may drop it.
+        public var isReleased = false
         /// Where it would run. The same command does different things in different folders.
         public var folder: String?
         public var askedAt: Date
@@ -108,8 +110,18 @@ public struct SessionBoard: Sendable {
         case "Notification":
             // Covers prompts without a PermissionRequest, such as a sandboxed network call.
             if session.requests.isEmpty { session.requests.append(request) }
-        default:
+        case "Interrupt":
             session.requests.removeAll()
+        default:
+            // A subagent in the background goes on waiting when the main conversation ends its turn or gets a new prompt.
+            session.requests.removeAll { $0.agentID == event.agentID || $0.isReleased }
+        }
+    }
+
+    /// Claude Code stopped waiting for an answer from here. The prompt in the terminal may still be there.
+    public mutating func release(_ request: UUID) {
+        for (id, session) in sessions {
+            for i in session.requests.indices where session.requests[i].id == request { sessions[id]?.requests[i].isReleased = true }
         }
     }
 

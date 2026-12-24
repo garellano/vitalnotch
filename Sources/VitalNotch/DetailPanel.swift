@@ -17,6 +17,8 @@ final class DetailWindow: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
+        // Pressing a button must not take the keyboard away from whoever is typing.
+        becomesKeyOnlyIfNeeded = true
         contentView = detailView
     }
 
@@ -178,19 +180,24 @@ final class DetailWindow: NSPanel {
             window.setFrame(frame, display: true)
             window.invalidateShadow()
         }
+        // The wait starts once the question can be read. Laying out a long one can take most of a second.
+        if question?.readableAt == .distantFuture {
+            window.displayIfNeeded()
+            question?.readableAt = Date().addingTimeInterval(Timing.arm)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Timing.arm + 0.05) { [weak self] in self?.refresh() }
+        }
     }
 
     /// A new question can take the place of an old one, so each gets its own waiting time.
     private func arm(_ s: Snapshot) -> Bool {
-        guard subject == .sessions, let id = s.board.ranked.first?.requests.first?.id, s.answerable.contains(id) else {
+        guard subject == .sessions, let id = Story.question(s)?.request.id, s.answerable.contains(id) else {
             question = nil
             return true
         }
         if question?.id != id {
-            question = (id, s.now.addingTimeInterval(Timing.arm))
+            question = (id, .distantFuture)
             // It may arrive just as the panel is about to leave.
             if isAutomatic { scheduleRetreat(after: Timing.linger) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + Timing.arm + 0.05) { [weak self] in self?.refresh() }
         }
         return question.map { s.now >= $0.readableAt } ?? true
     }

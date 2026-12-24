@@ -91,11 +91,12 @@ public enum Story {
                 .code(["scripts/claude-integration.sh install"]),
             ])
         }
-        guard let first = ranked.first else {
+        let question = question(s)
+        guard let first = question?.session ?? ranked.first else {
             return Detail(title: "No Claude sessions", tone: .plain, blocks: [.text("Sessions show up here when they do something.")])
         }
         var detail = Detail(title: "", tone: .plain, blocks: [])
-        if let request = first.requests.first {
+        if let request = question?.request {
             detail.title = "\(first.title) needs you"
             detail.tone = .caution
             detail.blocks = ask(first, request, s)
@@ -127,6 +128,13 @@ public enum Story {
             }
         }
         return detail
+    }
+
+    /// The question on top: the oldest one that can be answered from here. One that was approved in the terminal
+    /// stays on the board while its tool runs, and must not hide somebody who is still waiting.
+    public static func question(_ s: Snapshot) -> (session: SessionBoard.Session, request: SessionBoard.Request)? {
+        let all = s.board.waiting.flatMap { session in session.requests.map { (session: session, request: $0) } }
+        return all.filter { s.answerable.contains($0.request.id) }.min { $0.request.askedAt < $1.request.askedAt } ?? all.first
     }
 
     private static func ask(_ session: SessionBoard.Session, _ request: SessionBoard.Request, _ s: Snapshot) -> [Detail.Block] {
