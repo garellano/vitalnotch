@@ -313,17 +313,38 @@ public enum Story {
         return "\(format(date, "EEEE")) \(part)"
     }
 
-    /// Characters that print nothing, or that reverse the text after them, could hide part of a command.
+    /// Letters of other alphabets that look like the ones of English.
+    private static let twins = Set("аеорсухіјѕһԁԛԝАВЕКМНОРСТУХІЈЅԚԜονρυικαΑΒΕΖΗΙΚΜΝΟΡΤΥΧ".unicodeScalars)
+
+    /// Where a word mixes both, as in a `docker` with a Cyrillic `о`, which is another word.
+    private static func impostors(in text: [Unicode.Scalar]) -> Set<Int> {
+        var found = Set<Int>(), suspects: [Int] = [], hasEnglish = false
+        for (i, scalar) in text.enumerated() {
+            if scalar.properties.isAlphabetic {
+                if scalar.isASCII { hasEnglish = true } else if twins.contains(scalar) { suspects.append(i) }
+            }
+            if !scalar.properties.isAlphabetic || i == text.count - 1 {
+                if hasEnglish { found.formUnion(suspects) }
+                (suspects, hasEnglish) = ([], false)
+            }
+        }
+        return found
+    }
+
+    /// Characters that print nothing, that reverse the text after them or that look like others could hide part of a command.
     static func visible(_ text: String) -> String {
         var result = String.UnicodeScalarView()
-        for scalar in text.unicodeScalars {
+        let scalars = Array(text.unicodeScalars), impostors = impostors(in: scalars)
+        for (i, scalar) in scalars.enumerated() {
             let isHidden = switch scalar.properties.generalCategory {
             case .control: scalar != "\n" && scalar != "\t"
             case .format, .lineSeparator, .paragraphSeparator, .unassigned, .privateUse: true
             case .spaceSeparator: scalar != " "
             // Fillers and variation selectors, and the empty Braille pattern, which has a category of its own.
-            // The object placeholder looks like a space, and the arrow is what marks a real line break.
-            default: scalar.properties.isDefaultIgnorableCodePoint || ["\u{2800}", "\u{FFFC}", "↵"].contains(scalar)
+            // The object placeholder looks like a space, and the arrow and the open box are marks of the panel.
+            // The last four look the same as `-` and `:`, but no program takes them for an option.
+            default: scalar.properties.isDefaultIgnorableCodePoint || impostors.contains(i)
+                || ["\u{2800}", "\u{FFFC}", "↵", "␣", "\u{2010}", "\u{2011}", "\u{2212}", "\u{A789}"].contains(scalar)
             }
             if isHidden {
                 result.append(contentsOf: "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars)
@@ -335,10 +356,18 @@ public enum Story {
     }
 
     /// Without a mark, a new line looks like the rest of a long one, such as a comment.
-    private static func marked(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵\n") }
+    private static func marked(_ text: String) -> String {
+        var shown = visible(text).replacingOccurrences(of: "\n", with: "↵\n", options: .literal)
+        // Nothing comes after the last space to give it away.
+        if let last = shown.unicodeScalars.last, last == " " || last == "\t" {
+            shown.unicodeScalars.removeLast()
+            shown += last == " " ? "␣" : "⟨U+9⟩"
+        }
+        return shown
+    }
 
     /// For names, which never have a reason to contain a line break.
-    static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵") }
+    static func name(_ text: String) -> String { visible(text).replacingOccurrences(of: "\n", with: "↵", options: .literal) }
 }
 
 private func max(_ a: Detail.Tone, _ b: Detail.Tone) -> Detail.Tone { a == .critical || b == .critical ? .critical : b == .caution ? b : a }
