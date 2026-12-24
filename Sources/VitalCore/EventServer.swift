@@ -14,10 +14,12 @@ public final class EventServer: Sendable {
     /// The helper sends everything at once. Clients take turns, so a slow one would silence the rest.
     private static let patience: Duration = .milliseconds(500)
     private let source: any DispatchSourceRead
-    private let path: String
+    private let path: String, lock: Int32
 
-    /// `onEvent` gets a `Question` only when Claude Code is waiting for an answer.
-    public init(path: String = EventServer.defaultPath, onEvent: @escaping @MainActor (HookEvent, Question?) -> Void) throws {
+    /// `onEvent` gets a `Question` only when Claude Code is waiting for an answer. A request from a process that
+    /// `canAsk` rejects is left alone right here, because the main thread may be busy and a script would hang.
+    public init(path: String = EventServer.defaultPath, canAsk: @escaping @Sendable (Int32) -> Bool = { _ in true },
+                onEvent: @escaping @MainActor (HookEvent, Question?) -> Void) throws {
         self.path = path
         let folder = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -35,11 +37,17 @@ public final class EventServer: Sendable {
             }
         }
 
-        // A live socket means another copy is running. A dead one is left over from a crash.
+        // Only one copy at a time, even if two start together. The system lets go of the lock after a crash.
+        lock = open(path + ".lock", O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+        guard lock >= 0 else { throw errno == EWOULDBLOCK ? Failure.alreadyRunning : Failure.socket(errno) }
+        // Versions before the lock only have the socket. A dead one is left over from a crash.
         let probe = socket(AF_UNIX, SOCK_STREAM, 0)
         let taken = with(connect, probe) == 0
         close(probe)
-        if taken { throw Failure.alreadyRunning }
+        if taken {
+            close(lock)
+            throw Failure.alreadyRunning
+        }
         unlink(path)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -50,6 +58,7 @@ public final class EventServer: Sendable {
         guard fd >= 0, bound, listen(fd, 64) == 0 else {
             let code = errno
             close(fd)
+            close(lock)
             throw Failure.socket(code)
         }
         _ = fcntl(fd, F_SETFL, O_NONBLOCK)
@@ -61,18 +70,28 @@ public final class EventServer: Sendable {
                     close(client)
                     continue
                 }
-                let question = event.name == "PermissionRequest" ? Question(client) : nil
+                let isRequest = event.name == "PermissionRequest"
+                if isRequest, !canAsk(event.pid) {
+                    close(client)
+                    continue
+                }
+                let question = isRequest ? Question(client) : nil
                 if question == nil { close(client) }
                 DispatchQueue.main.async { MainActor.assumeIsolated { onEvent(event, question) } }
             }
         }
-        source.setCancelHandler { close(fd) }
+        source.setCancelHandler { [lock] in
+            close(fd)
+            close(lock)
+        }
         source.resume()
     }
 
     public func stop() {
-        source.cancel()
+        // While the lock is held, the socket can only be the one of this copy.
         unlink(path)
+        flock(lock, LOCK_UN)
+        source.cancel()
     }
 
     /// Reads exactly one message. The peer may keep the connection open for the answer.
