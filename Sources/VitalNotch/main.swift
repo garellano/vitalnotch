@@ -30,6 +30,26 @@ case "--census":
     for (owner, load) in census.owners.sorted(by: { $0.value.bytes > $1.value.bytes }).prefix(12) { line(owner.name, load) }
     for run in census.tests { line("  \(run.runner) ×\(run.count) in \(run.project), session \(run.sessionPID ?? 0)", run.load) }
     for (pid, load) in census.sessions.sorted(by: { $0.value.bytes > $1.value.bytes }) { line("  session \(pid)", load) }
+case "--connect", "--disconnect", "--connection":
+    // The same as the panel and the menu, for a terminal. CLAUDE_CONFIG_DIR picks another profile of Claude Code.
+    let link = ClaudeLink.current()
+    do {
+        switch (arguments.first, arguments.dropFirst().first) {
+        case ("--connect", nil):
+            let report = try link.connect()
+            print(report.lines.joined(separator: "\n"))
+            if !report.hasUsage { print("note: no status line script with the line 'input=$(cat)' was found, so the weekly usage stays unknown") }
+        case ("--connect", "--preview"): print(try link.preview(), terminator: "")
+        case ("--disconnect", nil): print(try link.disconnect().lines.joined(separator: "\n"))
+        case ("--connection", nil): print(try link.status())
+        default:
+            print("usage: VitalNotch --connect [--preview] | --disconnect | --connection")
+            exit(2)
+        }
+    } catch {
+        FileHandle.standardError.write(Data("error: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
 case "--bench":
     // Cost of each step of a tick. The app must stay invisible in Activity Monitor.
     let cpu = CPUSampler(), memory = MemorySampler()

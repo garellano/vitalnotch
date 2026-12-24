@@ -1,5 +1,14 @@
 import Foundation
 
+/// How far VitalNotch got with Claude Code.
+public enum Connection: Equatable, Sendable {
+    case off, connecting, on
+    /// Just now. Without a status line the weekly usage stays unknown.
+    case fresh(hasUsage: Bool)
+    /// Could not connect, or could not disconnect, and why.
+    case failed(String), stuck(String)
+}
+
 /// Everything the panels can talk about, at one moment.
 public struct Snapshot {
     public var now: Date
@@ -17,7 +26,7 @@ public struct Snapshot {
     public var answerable: Set<UUID> = []
     /// False during the first moment of a question, so a stray click cannot approve it.
     public var isArmed = true
-    public var isConnected = true
+    public var connection = Connection.on
 
     public init(now: Date) { self.now = now }
 }
@@ -85,12 +94,7 @@ public enum Story {
 
     private static func sessions(_ s: Snapshot) -> Detail {
         let ranked = s.board.ranked
-        guard s.isConnected || !ranked.isEmpty else {
-            return Detail(title: "Not connected to Claude Code", tone: .plain, blocks: [
-                .text("Run this in the VitalNotch folder to let the mascot follow your sessions:"),
-                .code(["scripts/claude-integration.sh install"]),
-            ])
-        }
+        if let detail = connecting(s), ranked.isEmpty { return detail }
         let question = question(s)
         guard let first = question?.session ?? ranked.first else {
             return Detail(title: "No Claude sessions", tone: .plain, blocks: [.text("Sessions show up here when they do something.")])
@@ -128,6 +132,23 @@ public enum Story {
             }
         }
         return detail
+    }
+
+    /// `nil` once Claude Code is connected and there is nothing to say about it.
+    private static func connecting(_ s: Snapshot) -> Detail? {
+        func offer(_ title: String) -> Detail.Block { .buttons([.init(title: title, action: .connect, isPrimary: true)]) }
+        return switch s.connection {
+        case .on: nil
+        case .off: Detail(title: "Not connected to Claude Code", tone: .plain, blocks: [
+                .text("Connect it, and the mascot follows your sessions and tells you when one needs you."),
+                .text("This adds hooks to the settings of Claude Code and keeps a copy of the file. Right-click the notch to undo it."), offer("Connect")])
+        case .connecting: Detail(title: "Connecting to Claude Code", tone: .plain, blocks: [.text("This takes a moment.")])
+        case .fresh(let hasUsage): Detail(title: "Connected to Claude Code", tone: .good, blocks: [
+                .text("Sessions show up here when they do something. Restart the ones that were already open.")]
+                + (hasUsage ? [] : [.text("Your weekly usage also needs a status line. The page of VitalNotch on GitHub explains how to add one.")]))
+        case .failed(let reason): Detail(title: "Could not connect", tone: .caution, blocks: [.text(name(reason)), offer("Try again")])
+        case .stuck(let reason): Detail(title: "Could not disconnect", tone: .caution, blocks: [.text(name(reason))])
+        }
     }
 
     /// The question on top: the oldest one that can be answered from here. One that was approved in the terminal
@@ -181,10 +202,11 @@ public enum Story {
     // MARK: Usage
 
     private static func usage(_ s: Snapshot) -> Detail {
-        let button = Detail.Block.buttons([.init(title: "Open usage page", action: .openUsagePage)])
         guard let week = s.week else {
+            if let detail = connecting(s) { return detail }
             return Detail(title: "No usage yet", tone: .plain, blocks: [
-                .text(s.isConnected ? "It arrives with the next reply from Claude Code." : "VitalNotch is not connected to Claude Code."), button])
+                .text("It arrives with a reply from Claude Code, through your status line. If you just added one, let VitalNotch look for it."),
+                .buttons([.init(title: "Look for it", action: .connect, isPrimary: true), .init(title: "Open usage page", action: .openUsagePage)])])
         }
         let used = week.percent(at: s.now), tone = tone(.weeklyUsage(percent: used))
         var detail = Detail(title: "", tone: tone, blocks: [])
@@ -203,7 +225,7 @@ public enum Story {
             detail.blocks.append(.meter(name: "5 hours", note: "\(Int(limit.percent.rounded()))% used, resets \(moment(limit.resetsAt, from: s.now))",
                                         percent: limit.percent, tone: self.tone(.weeklyUsage(percent: limit.percent)), mark: nil))
         }
-        detail.blocks.append(button)
+        detail.blocks.append(.buttons([.init(title: "Open usage page", action: .openUsagePage)]))
         return detail
     }
 

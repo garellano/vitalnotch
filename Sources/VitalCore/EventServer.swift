@@ -134,14 +134,17 @@ public final class EventServer: Sendable {
         // The helper sends nothing after its message, so "readable" can only mean it closed.
         hangup = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         hangup.setCancelHandler { close(fd) }
-        hangup.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.isOpen else { return }
-                self.finish()
-                self.onGone?()
-            }
-        }
+        hangup.setEventHandler { [weak self] in Self.askerLeft(self) }
         hangup.resume()
+    }
+
+    /// Apart from the initializer, because Xcode 16 does not follow `self` from there to the main actor.
+    private nonisolated static func askerLeft(_ question: Question?) {
+        MainActor.assumeIsolated {
+            guard let question, question.isOpen else { return }
+            question.finish()
+            question.onGone?()
+        }
     }
 
     public var isOpen: Bool { fd >= 0 }

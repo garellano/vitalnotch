@@ -17,8 +17,8 @@ person, so an answer may take a few days.
 - A request is approved without a click on its button.
 - Another user, or a program that should not, talks to the app through its socket.
 - Commands or prompts end up in a file, in a log or on the network.
-- The installer damages the settings of Claude Code.
+- Connecting or disconnecting damages the settings of Claude Code.
 
 ## Versions
 
-Only the latest version of `main` gets fixes.
+Only the latest release gets fixes.

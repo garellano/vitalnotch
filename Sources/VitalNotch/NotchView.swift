@@ -14,6 +14,9 @@ final class NotchView: NSView {
     private var shown: Scene?
     private var mascotCache: [MascotKey: CGImage] = [:]
     var onClick: ((Subject) -> Void)?
+    /// Whether Claude Code is connected right now, for the menu, and what to do about it.
+    var isConnected: () -> Bool = { false }
+    var onConnect: ((Bool) -> Void)?
 
     init(size: CGSize, pixelsPerPoint: Double) {
         self.pixelsPerPoint = pixelsPerPoint
@@ -93,10 +96,16 @@ final class NotchView: NSView {
     // MARK: Menu
 
     override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = NSMenu()
+        let menu = NSMenu(), isConnected = isConnected()
+        let link = menu.addItem(withTitle: isConnected ? "Disconnect Claude Code" : "Connect Claude Code", action: #selector(connect(_:)), keyEquivalent: "")
+        link.target = self
+        link.representedObject = !isConnected
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Quit VitalNotch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         return menu
     }
+
+    @objc private func connect(_ item: NSMenuItem) { (item.representedObject as? Bool).map { onConnect?($0) } }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

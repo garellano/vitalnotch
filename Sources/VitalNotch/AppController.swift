@@ -30,14 +30,21 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     private var swapMinuteAgo: (at: Date, bytes: UInt64)?
     private var swapIsGrowing = false
     private var usage = UsageLedger(AppController.savedLimits())
-    private let detail = DetailController()
+    let detail = DetailController()
     /// Permission requests that Claude Code is still holding open for an answer from here.
     private var questions: [UUID: Question] = [:]
     private var announced: Set<UUID> = []
+    private let link: ClaudeLink
+    /// What the panel says about the connection until it closes.
+    private var linking: Connection?
+    /// One change at a time.
+    private let changes = DispatchQueue(label: "vitalnotch.link", qos: .userInitiated)
     private var cpuSentinel = Sentinel(), memorySentinel = Sentinel()
     private var lastPrune = Date.distantPast
     private var screensAwake = true
     private var onBattery = AppController.isOnBattery()
+
+    init(link: ClaudeLink = .current()) { self.link = link }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
@@ -57,6 +64,8 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         startVitals()
         // A first reading soon after launch, so the chip is not empty for a whole interval.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.readVitals() }
+        changes.async { [link] in link.refreshHelper() }
+        welcome()
     }
 
     func applicationWillTerminate(_ notification: Notification) { server?.stop() }
@@ -161,7 +170,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     // MARK: Panel
 
-    private func connectDetail() {
+    func connectDetail() {
         detail.snapshot = { [weak self] in
             var s = Snapshot(now: Date())
             guard let self else { return s }
@@ -173,7 +182,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             s.fiveHours = usage.limits[.fiveHours]
             s.board = board
             s.answerable = Set(questions.filter { $0.value.isOpen }.keys)
-            s.isConnected = Self.isConnected()
+            s.connection = linking ?? (link.hasHelper ? .on : .off)
             return s
         }
         detail.perform = { [weak self] action in
@@ -184,12 +193,14 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
             case .goToSession(let id): board.sessions[id].map(Destination.session)
             case .openUsagePage: Destination.usagePage()
             case .openActivityMonitor: Destination.activityMonitor()
+            case .connect: connect()
             case .follow: break
             }
         }
         detail.onChange = { [weak self] subject, anchor in
             guard let self else { return }
             for panel in panels { panel.notchView.mark(panel === anchor ? subject : nil) }
+            if subject == nil, linking != .connecting { linking = nil }
             if onBattery { startVitals() }
         }
     }
@@ -203,9 +214,41 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         detail.announce(subject, on: panel)
     }
 
-    private static func isConnected() -> Bool {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("VitalNotch/bin/vitalnotch-hook").path)
+    // MARK: Connection
+
+    private func connect() {
+        guard linking != .connecting else { return }
+        linking = .connecting
+        change(orElse: Connection.failed) { .fresh(hasUsage: try $0.connect().hasUsage) }
+    }
+
+    func disconnect() {
+        // Nobody will tell how these sessions end.
+        board = SessionBoard()
+        updateMood()
+        change(orElse: Connection.stuck) {
+            _ = try $0.disconnect()
+            return nil
+        }
+    }
+
+    /// Away from the main thread, because it asks Claude Code for its version.
+    private func change(orElse problem: @escaping @Sendable (String) -> Connection, _ work: @escaping @Sendable (ClaudeLink) throws -> Connection?) {
+        changes.async { [link, weak self] in
+            let result: Connection?
+            do { result = try work(link) } catch { result = problem(error.localizedDescription) }
+            DispatchQueue.main.async {
+                self?.linking = result
+                self?.detail.refresh()
+            }
+        }
+    }
+
+    /// Offers the connection once. After that it waits in the panel and in the menu.
+    private func welcome() {
+        guard !link.hasHelper, !UserDefaults.standard.bool(forKey: Self.welcomedKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.welcomedKey)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.announce(.sessions) }
     }
 
     private func updateMood() {
@@ -248,6 +291,12 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         for panel in panels {
             panel.notchView.onClick = { [weak self, weak panel] subject in
                 if let panel { self?.detail.toggle(subject, on: panel) }
+            }
+            panel.notchView.isConnected = { [link] in link.isConnected }
+            panel.notchView.onConnect = { [weak self, weak panel] wanted in
+                guard let self, let panel else { return }
+                if wanted { connect() } else { disconnect() }
+                detail.show(.sessions, on: panel)
             }
         }
         show()
@@ -316,7 +365,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
 
     // MARK: Storage
 
-    private static let limitsKey = "claudeLimits"
+    private static let limitsKey = "claudeLimits", welcomedKey = "offeredToConnect"
 
     private static func savedLimits() -> [UsageLimit.Window: UsageLimit] {
         let saved = UserDefaults.standard.data(forKey: limitsKey).flatMap { try? JSONDecoder().decode([String: UsageLimit].self, from: $0) } ?? [:]
