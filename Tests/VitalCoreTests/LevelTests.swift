@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import VitalCore
 
@@ -30,6 +31,6 @@ func weeklyLevels(percent: Double, expected: Level) {
     #expect((1...sample.cores.count).contains(sample.performanceCores))
 
     let memory = MemorySampler().sample()
-    #expect(memory.totalBytes >= 8 << 30)
+    #expect(memory.totalBytes == ProcessInfo.processInfo.physicalMemory)
     #expect(memory.percent > 5 && memory.percent <= 100)
 }
