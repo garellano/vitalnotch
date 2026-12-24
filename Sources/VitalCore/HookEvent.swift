@@ -67,7 +67,7 @@ public struct HookEvent: Equatable, Sendable {
         // Bash has a summary by Claude and a time limit, which do not change what gets approved.
         // In any other tool the same names can carry real content, so everything is listed by name.
         let isBash = tool == "Bash"
-        let deadline = ContinuousClock.now + .milliseconds(300)
+        var links = name.hasPrefix("Permission") ? LinkFinder(cwd: cwd) : nil
         if isBash { detail = input["command"] as? String }
         for key in input.keys.sorted() where !isBash || !["command", "description", "timeout"].contains(key) {
             let text = (input[key] as? String) ?? (input[key] as? NSNumber).map { value in
@@ -78,69 +78,40 @@ public struct HookEvent: Equatable, Sendable {
                 isComplete = false
                 continue
             }
-            extras.append("\(key): \(text)")
-            if name.hasPrefix("Permission") { follow(input[key], key, until: deadline) }
+            extras.append(text.isEmpty ? "\(key):" : "\(key): \(text)")
+            if links != nil { follow(input[key], key, with: &links!) }
         }
+        if links?.gaveUp == true { isComplete = false }
         if isBash, detail == nil { isComplete = false }
     }
 
     /// For lists and objects. Without the check, a number that JSON cannot write would crash the app.
     private static func json(_ value: Any?) -> String? {
         if value is NSNull { return "null" }
-        guard let value, JSONSerialization.isValidJSONObject(value),
+        guard let value, isShallow(value), JSONSerialization.isValidJSONObject(value),
               let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    /// A project can bring a link with a harmless name that leads to a private file. Every tool names its
-    /// paths in its own way, so this looks at all the text that could be one.
-    private mutating func follow(_ value: Any?, _ key: String, until deadline: ContinuousClock.Instant) {
-        if let list = value as? [Any] { return list.forEach { follow($0, key, until: deadline) } }
-        if let object = value as? [String: Any] { return object.values.forEach { follow($0, key, until: deadline) } }
-        guard let path = value as? String else { return }
-        let isPath = ["file_path", "notebook_path", "path"].contains(key)
-        guard isPath || !path.isEmpty && path.utf8.count < Int(PATH_MAX) && !path.contains("\n") && !path.contains("://") else { return }
-        // Each one is a question to the disk, which can be slow, and the next event is waiting.
-        guard ContinuousClock.now < deadline else { return isComplete = false }
-
-        let folder = cwd.map { Self.destination(of: $0) ?? $0 } ?? ""
-        let full = path.hasPrefix("/") ? path : path == "~" || path.hasPrefix("~/") ? NSHomeDirectory() + path.dropFirst() : folder + "/" + path
-        let tidy = Self.tidy(full), target = Self.destination(of: tidy)
-        // Some programs drop `folder/..` before they follow links and others after, which can lead to two places.
-        let hasOneMeaning = !full.contains("..") || Self.destination(of: full) == target
-        guard let target, hasOneMeaning else {
-            var info = stat()
-            guard isPath || target != nil || lstat(tidy, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK else { return }
+    /// Notes where the text leads, if that is not where it says.
+    private mutating func follow(_ value: Any?, _ key: String, with links: inout LinkFinder) {
+        if let list = value as? [Any] { return list.forEach { follow($0, key, with: &links) } }
+        if let object = value as? [String: Any] { return object.values.forEach { follow($0, key, with: &links) } }
+        guard let text = value as? String else { return }
+        switch links.lead(of: text, isPath: ["file_path", "notebook_path", "path"].contains(key)) {
+        case .to(let target): extras.append("\(key) leads to: \(target)")
+        case .unknown:
             extras.append("\(key) leads to: unknown")
             isComplete = false
-            return
+        case nil: break
         }
-        // /tmp, /var and /home are links on every Mac.
-        if !["", "/private", "/System/Volumes/Data"].contains(where: { target == $0 + tidy }) { extras.append("\(key) leads to: \(target)") }
     }
 
-    /// The same path without `.`, `..`, or slashes that say nothing.
-    static func tidy(_ path: String) -> String {
-        var parts: [String] = []
-        // By bytes, because Swift does not see a slash with an accent on it as a slash.
-        for part in path.utf8.split(separator: UInt8(ascii: "/")).map({ String(Substring($0)) }) where part != "." {
-            if part == ".." { _ = parts.popLast() } else { parts.append(part) }
-        }
-        return "/" + parts.joined(separator: "/")
-    }
-
-    /// Where a path really is, even if its last parts do not exist yet. Nil if that cannot be told.
-    static func destination(of path: String) -> String? {
-        var existing = path, missing: [String] = []
-        while true {
-            if let real = realpath(existing, nil) {
-                defer { free(real) }
-                return tidy(([String(cString: real)] + missing).joined(separator: "/"))
-            }
-            var info = stat()
-            guard errno == ENOENT, lstat(existing, &info) != 0, existing.count > 1 else { return nil }
-            missing.insert((existing as NSString).lastPathComponent, at: 0)
-            existing = (existing as NSString).deletingLastPathComponent
-        }
+    /// Writing deep nesting needs more stack than a background thread has.
+    private static func isShallow(_ value: Any, levels: Int = 64) -> Bool {
+        guard levels > 0 else { return false }
+        if let list = value as? [Any] { return list.allSatisfy { isShallow($0, levels: levels - 1) } }
+        if let object = value as? [String: Any] { return object.values.allSatisfy { isShallow($0, levels: levels - 1) } }
+        return true
     }
 }

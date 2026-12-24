@@ -92,8 +92,10 @@ public struct SessionBoard: Sendable {
     }
 
     private func updateRequests(_ session: inout Session, _ event: HookEvent, _ now: Date) {
-        let request = Request(agentID: event.agentID, tool: event.tool, detail: event.detail, extras: event.extras,
+        var request = Request(agentID: event.agentID, tool: event.tool, detail: event.detail, extras: event.extras,
                               isComplete: event.isComplete, folder: event.cwd, askedAt: now)
+        // Only a permission can be answered from here.
+        request.isReleased = event.name != "PermissionRequest"
         switch event.name {
         case "PermissionRequest":
             session.requests.append(request)

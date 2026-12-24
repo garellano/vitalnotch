@@ -197,7 +197,7 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
     /// Opens on the screen where the user is.
     private func announce(_ subject: Subject) {
         // A question from Claude matters more than a busy laptop.
-        guard screensAwake, subject == .sessions || !detail.isOpen else { return }
+        guard screensAwake, !Self.isLocked(), subject == .sessions || !detail.isOpen else { return }
         let mouse = NSEvent.mouseLocation
         guard let panel = panels.first(where: { $0.screen?.frame.contains(mouse) == true }) ?? panels.first else { return }
         detail.announce(subject, on: panel)
@@ -284,6 +284,10 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuildPanels() }
         }
+        // Behind the lock screen a panel would come and go without anybody seeing it.
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.announceWaiting() }
+        }
         let context = Unmanaged.passUnretained(self).toOpaque()
         let powerChanged: IOPowerSourceCallbackType = { context in
             guard let context else { return }
@@ -292,6 +296,10 @@ private let log = Logger(subsystem: "com.garellano.vitalnotch", category: "claud
         if let source = IOPSNotificationCreateRunLoopSource(powerChanged, context)?.takeRetainedValue() {
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         }
+    }
+
+    private static func isLocked() -> Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
     private func powerChanged() {

@@ -160,8 +160,8 @@ Claude Code keeps asking in the terminal at the same time, and the first answer 
 - **Only this once.** There is no "always allow", so nothing is approved for later.
 - **The whole request is there,** and the folder where it would run. A long one scrolls, and the panel says how many lines
   it has. Read to the end before you allow it. If a part cannot be shown, "Allow once" is not offered.
-- **No tricks.** Hidden characters, and those that pass for others, are spelled out. Real line breaks are marked with
-  `↵`, and a space at the edge of a line with `␣`. A link shows the file it leads to.
+- **No tricks.** Hidden characters are spelled out, and so are the usual lookalikes, such as a Cyrillic `о` in `docker`.
+  Real line breaks are marked with `↵`, and a space at the edge of a line with `␣`. A link shows the file it leads to.
 - **No accidents.** The buttons wake up after one second, and Return does nothing.
 - **It fails safe.** If VitalNotch is closed or crashes, the terminal works as if it had never been there.
 

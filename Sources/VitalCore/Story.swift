@@ -313,26 +313,31 @@ public enum Story {
         return "\(format(date, "EEEE")) \(part)"
     }
 
-    /// Letters of other alphabets that look like the ones of English.
-    private static let twins = Set("аеорсухіјѕһԁԛԝАВЕКМНОРСТУХІЈЅԚԜονρυικαΑΒΕΖΗΙΚΜΝΟΡΤΥΧ".unicodeScalars)
+    /// Letters of Cyrillic and Greek that look like the ones of English.
+    private static let twins = Set("аеорсухіјѕһԁԛԝАВЕКМНОРСТУХІЈЅԚԜονρυκΑΒΕΖΗΙΚΜΝΟΡΤΥΧ".unicodeScalars)
 
-    /// Where a word mixes both, as in a `docker` with a Cyrillic `о`, which is another word.
+    /// Twins in words that could be read as English, such as `docker` with a Cyrillic `о`. One letter that English
+    /// does not have gives a word away, so text that is really in another language stays as it is.
     private static func impostors(in text: [Unicode.Scalar]) -> Set<Int> {
-        var found = Set<Int>(), suspects: [Int] = [], hasEnglish = false
-        for (i, scalar) in text.enumerated() {
-            if scalar.properties.isAlphabetic {
-                if scalar.isASCII { hasEnglish = true } else if twins.contains(scalar) { suspects.append(i) }
-            }
-            if !scalar.properties.isAlphabetic || i == text.count - 1 {
-                if hasEnglish { found.formUnion(suspects) }
-                (suspects, hasEnglish) = ([], false)
+        func isForeign(_ scalar: Unicode.Scalar) -> Bool { (0x370...0x52F).contains(scalar.value) && !twins.contains(scalar) }
+        guard text.contains(where: twins.contains) else { return [] }
+        let isEnglish = !text.contains(where: isForeign)
+        var found = Set<Int>()
+        // A chunk has no spaces, like an address. A word has only letters.
+        for chunk in text.indices.split(whereSeparator: { text[$0].properties.isWhitespace }) {
+            let hasEnglish = isEnglish || text[chunk.first!] == "-" || chunk.contains { text[$0].isASCII && (text[$0].properties.isAlphabetic || text[$0].properties.numericType != nil) }
+            guard hasEnglish else { continue }
+            for word in chunk.split(whereSeparator: { !text[$0].properties.isAlphabetic }) where word.allSatisfy({ text[$0].isASCII || twins.contains(text[$0]) }) {
+                found.formUnion(word.filter { !text[$0].isASCII })
             }
         }
         return found
     }
 
-    /// Characters that print nothing, that reverse the text after them or that look like others could hide part of a command.
+    /// Characters that print nothing, that reverse the text after them or that pass for others could hide part of a command.
     static func visible(_ text: String) -> String {
+        // The usual case, and this runs each time that the panel is drawn.
+        if text.utf8.allSatisfy({ (0x20..<0x7F).contains($0) || $0 == 0x0A || $0 == 0x09 }) { return text }
         var result = String.UnicodeScalarView()
         let scalars = Array(text.unicodeScalars), impostors = impostors(in: scalars)
         for (i, scalar) in scalars.enumerated() {
@@ -342,18 +347,21 @@ public enum Story {
             case .spaceSeparator: scalar != " "
             // Fillers and variation selectors, and the empty Braille pattern, which has a category of its own.
             // The object placeholder looks like a space, and the arrow and the open box are marks of the panel.
-            // The last four look the same as `-` and `:`, but no program takes them for an option.
             default: scalar.properties.isDefaultIgnorableCodePoint || impostors.contains(i)
-                || ["\u{2800}", "\u{FFFC}", "↵", "␣", "\u{2010}", "\u{2011}", "\u{2212}", "\u{A789}"].contains(scalar)
+                || ["\u{2800}", "\u{FFFC}", "↵", "␣"].contains(scalar) || signs.contains(scalar)
             }
             if isHidden {
-                result.append(contentsOf: "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars)
+                // One by one: adding them together copies everything before them.
+                for mark in "⟨U+\(String(scalar.value, radix: 16, uppercase: true))⟩".unicodeScalars { result.append(mark) }
             } else {
                 result.append(scalar)
             }
         }
         return String(result)
     }
+
+    /// They look like `-`, `/`, `:` and `;`, but no program reads them that way.
+    private static let signs: Set<Unicode.Scalar> = ["\u{2010}", "\u{2011}", "\u{2212}", "\u{2215}", "\u{2044}", "\u{A789}", "\u{2236}", "\u{37E}"]
 
     /// Without a mark, a new line looks like the rest of a long one, such as a comment.
     private static func marked(_ text: String) -> String {

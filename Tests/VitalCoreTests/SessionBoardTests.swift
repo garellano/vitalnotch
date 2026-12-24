@@ -131,3 +131,8 @@ func answeringAServerEndsTheWait(type: String) {
     notify(type, 12)
     #expect(b.mood(at: t0 + 12) == .waiting, "a permission is another question")
 }
+
+/// Only a permission waits for an answer from here, so nothing would ever release the plan of a subagent.
+@Test func aPlanOfASubagentDoesNotStayForever() {
+    #expect(board([(0, event("PreToolUse", agent: "sub", tool: "ExitPlanMode")), (600, event("Stop"))]).waiting.isEmpty)
+}
