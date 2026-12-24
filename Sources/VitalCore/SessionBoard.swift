@@ -109,7 +109,11 @@ public struct SessionBoard: Sendable {
             session.requests.removeAll { $0.agentID == event.agentID && $0.tool == event.tool && $0.detail == event.detail && $0.extras == event.extras }
         case "Notification":
             // Covers prompts without a PermissionRequest, such as a sandboxed network call.
-            if session.requests.isEmpty { session.requests.append(request) }
+            if ["elicitation_response", "elicitation_complete"].contains(event.notificationType) {
+                session.requests.removeAll { $0.tool == nil }
+            } else if session.requests.isEmpty {
+                session.requests.append(request)
+            }
         case "Interrupt":
             session.requests.removeAll()
         default:

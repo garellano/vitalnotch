@@ -115,3 +115,19 @@ func theMainTurnDoesNotAnswerASubagent(name: String) {
     #expect(ProcessProbe.isRunning("pnpm test", under: getpid(), since: before))
     #expect(!ProcessProbe.isRunning("pnpm test", under: getpid(), since: Date()))
 }
+
+/// An MCP server asks for something and goes on working for minutes after the answer.
+@Test(arguments: ["elicitation_response", "elicitation_complete"])
+func answeringAServerEndsTheWait(type: String) {
+    var b = board([(0, event("PreToolUse", tool: "mcp__crm__sync"))])
+    func notify(_ type: String, _ seconds: Double) {
+        b.apply(HookEvent(name: "Notification", sessionID: "a", pid: 1, cwd: "/code/shop", notificationType: type), at: t0 + seconds)
+    }
+    notify("elicitation_dialog", 8)
+    #expect(b.mood(at: t0 + 8) == .waiting)
+    notify(type, 10)
+    #expect(b.mood(at: t0 + 10) == .working)
+    b.apply(event("PermissionRequest", tool: "Bash", detail: "git push"), at: t0 + 11)
+    notify(type, 12)
+    #expect(b.mood(at: t0 + 12) == .waiting, "a permission is another question")
+}

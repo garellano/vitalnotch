@@ -17,7 +17,9 @@ source_hook=$(cd "$(dirname "$0")/.." && pwd)/dist/VitalNotch.app/Contents/Helpe
 marker="# vitalnotch: share the weekly limit with the notch"
 
 events='["UserPromptSubmit","PreToolUse","PostToolBatch","PermissionRequest","PermissionDenied","Stop","StopFailure","Interrupt","SessionEnd"]'
-prompts='permission_prompt|elicitation_dialog|elicitation_url_dialog'
+prompts='permission_prompt|elicitation_dialog|elicitation_url_dialog|elicitation_response|elicitation_complete'
+# The first version that knows every event above. An older one warns about the settings each time it starts.
+oldest=2.1.335
 
 die() { echo "error: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq is required"
@@ -49,7 +51,8 @@ status_script() {
     local command
     command=$(jq -r '.statusLine.command // ""' "$settings")
     command=${command/#\~/$HOME}
-    if [ -f "$command" ] && grep -qx 'input=$(cat)' "$command"; then echo "$command"; fi
+    # -I leaves out files with binary data, which grep would replace with a message further down.
+    if [ -f "$command" ] && grep -qxI 'input=$(cat)' "$command"; then echo "$command"; fi
 }
 
 with_tap() {
@@ -61,6 +64,21 @@ with_tap() {
         }'
 }
 without_tap() { grep -vF "$marker" "$1"; }
+
+check_version() {
+    local version
+    version=$(claude --version 2>/dev/null | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+') || return 0
+    [ "$(printf '%s\n' "$oldest" "$version" | sort -V | head -n 1)" = "$oldest" ] || die "Claude Code $version is too old, $oldest or later is needed"
+}
+
+# Every profile shares one helper, so it stays while another one uses it.
+used_elsewhere() {
+    local other
+    for other in "$HOME"/.claude*/settings.json; do
+        [ -f "$other" ] && ! [ "$other" -ef "$settings" ] && jq -e --arg hook "$hook" '[.hooks // {} | .. | .command? // empty] | index($hook)' "$other" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
 
 # Swaps the file in one step, so an interruption never leaves half of it. The copy keeps permissions
 # and extended attributes, and a symlink keeps pointing to the same file.
@@ -97,6 +115,7 @@ preview | install)
         exit 0
     fi
     [ -f "$source_hook" ] || die "run scripts/build-app.sh first"
+    check_version
     mkdir -p "$(dirname "$hook")"
     cp "$source_hook" "$hook.new" && mv -f "$hook.new" "$hook"
     replace "$settings" "$work/settings.json"
@@ -109,13 +128,15 @@ uninstall)
         without_tap "$script" > "$work/status.sh"
         replace "$script" "$work/status.sh"
     fi
-    rm -f "$hook"
+    if used_elsewhere; then echo "kept       $hook, another profile uses it"; else rm -f "$hook"; fi
     ;;
 status)
     count=$(jq --arg hook "$hook" '[.hooks // {} | .[][] | .hooks[] | select(.command == $hook)] | length' "$settings")
     echo "hooks installed: $count of 10"
     if [ -n "$script" ] && grep -qF "$marker" "$script"; then echo "weekly usage: connected"; else echo "weekly usage: not connected"; fi
-    if [ -x "$hook" ]; then echo "helper: $hook"; else echo "helper: missing"; fi
+    if ! [ -x "$hook" ]; then echo "helper: missing"
+    elif [ -f "$source_hook" ] && ! cmp -s "$source_hook" "$hook"; then echo "helper: not the one of this build, run install again"
+    else echo "helper: $hook"; fi
     ;;
 *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
