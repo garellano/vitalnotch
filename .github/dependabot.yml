@@ -1,0 +1,7 @@
+# The app has no dependencies. Only the actions of the workflows need updates.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

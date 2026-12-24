@@ -147,7 +147,7 @@ open /Applications/VitalNotch.app
 | See the story behind a picture | Click it |
 | Close the panel | Click outside, or press Esc |
 | Answer a permission request | **Allow once** or **Deny** in the panel, or in the terminal as always |
-| Go to a session | **Go to session**. In Ghostty it opens the exact tab. In other apps it brings the app to the front |
+| Go to a session | **Go to session**. It brings the app of that session to the front. In Ghostty it also looks for the exact tab, which is still experimental |
 | See how much a session uses | Click it in the list |
 | Quit | Right-click the notch → **Quit VitalNotch** |
 
@@ -183,6 +183,9 @@ scripts/claude-integration.sh uninstall
 Then quit VitalNotch and move it to the Trash. To remove the last traces, delete the folder
 `~/Library/Application Support/VitalNotch` and run `defaults delete com.garellano.vitalnotch`.
 
+The backups stay next to the files they copy, such as `~/.claude/settings.json`. Their names end in
+`.vitalnotch-<date>.bak`. Delete them when you no longer need them.
+
 ## For developers
 
 Native Swift and AppKit, with no dependencies.
@@ -193,6 +196,8 @@ Native Swift and AppKit, with no dependencies.
 | `VitalArt` | Turns values into pictures. No windows, no timers |
 | `VitalNotch` | Windows, timers and the event socket |
 | `vitalnotch-hook` | Small C helper that Claude Code runs on each event |
+
+Found a security problem? Please [report it in private](SECURITY.md).
 
 Run the tests with `swift test` and `scripts/test-integration.sh`. The app itself, `dist/VitalNotch.app/Contents/MacOS/VitalNotch`, has a few options:
 

@@ -1,12 +1,10 @@
 name: Tests
 
-# macOS minutes are scarce in a private repository, so only what can break the app starts a run.
+# Both jobs are required to merge, so they run for every change. A run skipped by a path filter would block the merge.
 on:
   pull_request:
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
 
 permissions:
   contents: read
