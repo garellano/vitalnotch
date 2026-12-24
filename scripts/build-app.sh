@@ -1,10 +1,13 @@
 #!/bin/bash
-# Builds dist/VitalNotch.app from the Swift package.
+# Builds dist/VitalNotch.app from the Swift package, for this Mac.
+# scripts/release.sh sets ARCHS and SIGN_IDENTITY to make the one that others download.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release --quiet
-bin=$(swift build -c release --show-bin-path)
+build=(swift build -c release)
+for arch in ${ARCHS:-}; do build+=(--arch "$arch"); done
+"${build[@]}" --quiet
+bin=$("${build[@]}" --show-bin-path)
 app=dist/VitalNotch.app
 
 rm -rf dist/VitalNotch.app
@@ -29,6 +32,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 # The hardened runtime keeps other programs from loading code into the app and borrowing its
 # permission to control the terminal. Asking for that permission then needs an entitlement.
-codesign --force --options runtime --sign - "$app/Contents/Helpers/vitalnotch-hook"
-codesign --force --options runtime --entitlements scripts/VitalNotch.entitlements --sign - "$app"
+sign=(codesign --force --options runtime --sign "${SIGN_IDENTITY:--}")
+[ -z "${SIGN_IDENTITY:-}" ] || sign+=(--timestamp)
+"${sign[@]}" "$app/Contents/Helpers/vitalnotch-hook"
+"${sign[@]}" --entitlements scripts/VitalNotch.entitlements "$app"
 echo "Built $app"

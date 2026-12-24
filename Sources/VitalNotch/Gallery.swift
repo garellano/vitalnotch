@@ -57,7 +57,11 @@ enum Gallery {
                                    detail: (1...30).map { "curl -s https://example.com/step/\($0)" }.joined(separator: "\n")), at: Date())
         long.answerable = Set(long.board.waiting.flatMap { $0.requests.map(\.id) })
         long.isArmed = false
-        offline.isConnected = false
+        let unheard = offline
+        offline.connection = .off
+        var joined = offline, refused = offline
+        joined.connection = .fresh(hasUsage: false)
+        refused.connection = .failed("Claude Code 2.1.300 is too old. Update it to 2.1.335 or later and try again.")
         // Everything that tries to look like something else, next to its true shape.
         var tricky = sample()
         tricky.board.resolve(tricky.board.waiting[0].requests[0].id)
@@ -67,7 +71,7 @@ enum Gallery {
         tricky.answerable = Set(tricky.board.waiting.flatMap { $0.requests.map(\.id) })
         let columns: [[(Subject, Snapshot)]] = [
             [(.sessions, sample()), (.usage, sample()), (.sessions, offline)], [(.cpu, sample()), (.memory, sample())],
-            [(.sessions, following), (.memory, following)], [(.sessions, long), (.usage, offline)], [(.sessions, tricky)],
+            [(.sessions, following), (.memory, following)], [(.sessions, long), (.usage, unheard)], [(.sessions, tricky), (.sessions, joined), (.sessions, refused)],
         ]
         let images = columns.map { $0.compactMap { picture(of: Story.tell($0.0, $0.1)) } }
         let gap = 40.0, column = DetailView.width * 2 + gap

@@ -71,33 +71,26 @@ On a screen without a notch, the same pictures sit in a small pill at the top ce
 
 ## Install
 
-There is no download yet, so you build it yourself. It takes a few commands.
+1. **[Download VitalNotch](https://github.com/garellano/vitalnotch/releases/latest/download/VitalNotch.zip)** and open the zip.
+2. Move **VitalNotch** to your Applications folder and open it.
+3. Click the mascot, then **Connect**, to see your Claude Code sessions too.
 
-**You need** macOS 14 or later and Xcode 16 or later. It has been tested on Apple silicon only.
-
-```sh
-git clone https://github.com/garellano/vitalnotch.git
-cd vitalnotch
-scripts/build-app.sh
-cp -R dist/VitalNotch.app /Applications/
-open /Applications/VitalNotch.app
-```
-
-The processor and the memory work right away. To see your Claude Code sessions too, continue with the next step.
+**You need** macOS 14 or later, and Claude Code 2.1.335 or later for the sessions. The app is signed by Novigante S.C. and
+checked by Apple, so macOS only asks once whether you want to open something from the internet. It is made for Apple silicon
+and for Intel, but on Intel only the automated tests have run so far.
 
 To start it with your Mac, add it in **System Settings → General → Login Items**.
 
-## Connect Claude Code
+### What "Connect" does
 
-You need Claude Code 2.1.335 or later. Run this in the same folder. The first command only shows what would change.
+It backs up `~/.claude/settings.json`, adds its own hooks and leaves everything else as it was. Claude Code sessions that
+are already open may need a restart. To see every change before you make it, run this in a terminal:
 
 ```sh
-scripts/claude-integration.sh preview
-scripts/claude-integration.sh install
+/Applications/VitalNotch.app/Contents/MacOS/VitalNotch --connect --preview
 ```
 
-It backs up `~/.claude/settings.json`, adds its own hooks and leaves everything else as it was. Claude Code sessions
-that are already open may need a restart. If it says that `jq` is missing, run `brew install jq`.
+To undo it, right-click the notch and choose **Disconnect Claude Code**.
 
 <details>
 <summary><b>The burst stays empty?</b> It needs a status line</summary>
@@ -111,7 +104,7 @@ status line script that has the line `input=$(cat)`. If you do not have one, thi
 cat > ~/.claude/statusline.sh <<'EOF'
 #!/bin/bash
 input=$(cat)
-echo "$input" | jq -r '.model.display_name'
+echo "$input" | plutil -extract model.display_name raw -
 EOF
 chmod +x ~/.claude/statusline.sh
 ```
@@ -122,23 +115,17 @@ Add it to `~/.claude/settings.json`:
 "statusLine": { "type": "command", "command": "~/.claude/statusline.sh" }
 ```
 
-Then run `scripts/claude-integration.sh install` again. Claude Code reports these limits for Claude subscriptions, not
-for API keys.
+Then click the burst and choose **Look for it**. Claude Code reports these limits for Claude subscriptions, not for API
+keys.
 
 </details>
 
 ## Update
 
-Quit VitalNotch first: macOS stops an app whose files change while it runs. Then, in the same folder:
+VitalNotch never connects to the internet, so it cannot tell you about a new version. To hear about them, choose
+**Watch → Custom → Releases** on this page.
 
-```sh
-git pull
-scripts/build-app.sh
-rm -rf /Applications/VitalNotch.app
-cp -R dist/VitalNotch.app /Applications/
-scripts/claude-integration.sh install
-open /Applications/VitalNotch.app
-```
+Quit VitalNotch, download it again and replace the one in Applications. Claude Code stays connected.
 
 ## Everyday use
 
@@ -149,6 +136,7 @@ open /Applications/VitalNotch.app
 | Answer a permission request | **Allow once** or **Deny** in the panel, or in the terminal as always |
 | Go to a session | **Go to session**. It brings the app of that session to the front. In Ghostty it also looks for the exact tab, which is still experimental |
 | See how much a session uses | Click it in the list |
+| Connect or disconnect Claude Code | Right-click the notch |
 | Quit | Right-click the notch → **Quit VitalNotch** |
 
 The first time you use **Go to session**, macOS may ask whether VitalNotch can control your terminal.
@@ -172,15 +160,11 @@ VitalNotch never stops a process on your Mac. It has no button for that.
 - It never connects to the internet, and it has no telemetry.
 - Claude Code talks to it through a local socket that only your user can open. It answers nobody else.
 - Commands and prompts stay in memory. They are never saved or logged.
-- The only thing it saves is your usage percentage and when it resets.
+- The only things it saves are your usage percentage, when it resets, and that it already offered to connect.
 
 ## Uninstall
 
-```sh
-scripts/claude-integration.sh uninstall
-```
-
-Then quit VitalNotch and move it to the Trash. To remove the last traces, delete the folder
+Right-click the notch and choose **Disconnect Claude Code**. Then quit VitalNotch and move it to the Trash. To remove the last traces, delete the folder
 `~/Library/Application Support/VitalNotch` and run `defaults delete com.garellano.vitalnotch`.
 
 The backups stay next to the files they copy, such as `~/.claude/settings.json`. Their names end in
@@ -197,12 +181,30 @@ Native Swift and AppKit, with no dependencies.
 | `VitalNotch` | Windows, timers and the event socket |
 | `vitalnotch-hook` | Small C helper that Claude Code runs on each event |
 
+Build it yourself with Xcode 16 or later. This one is for your own Mac only, and macOS will ask again for the permission to
+control your terminal:
+
+```sh
+git clone https://github.com/garellano/vitalnotch.git
+cd vitalnotch
+scripts/build-app.sh
+rm -rf /Applications/VitalNotch.app
+cp -R dist/VitalNotch.app /Applications/
+open /Applications/VitalNotch.app
+```
+
+Quit VitalNotch before you replace it: macOS stops an app whose files change while it runs. `scripts/release.sh` makes the
+signed download.
+
 Found a security problem? Please [report it in private](SECURITY.md).
 
-Run the tests with `swift test` and `scripts/test-integration.sh`. The app itself, `dist/VitalNotch.app/Contents/MacOS/VitalNotch`, has a few options:
+Run the tests with `swift test`. The app itself, `/Applications/VitalNotch.app/Contents/MacOS/VitalNotch`, has a few options:
 
 | Option | What it does |
 | --- | --- |
+| `--connect`, `--disconnect` | The same as the button and the menu. `CLAUDE_CONFIG_DIR` picks another profile |
+| `--connect --preview` | Prints what would change, and changes nothing |
+| `--connection` | Tells what is connected |
 | `--bench` | Measures the cost of each step |
 | `--census` | Prints who uses the machine |
 | `--showcase docs/art` | Draws the pictures of this page again |

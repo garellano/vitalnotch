@@ -19,6 +19,8 @@ public enum Action: Equatable, Sendable {
     case allow(UUID), deny(UUID)
     case goToSession(String)
     case openUsagePage, openActivityMonitor
+    /// Add the hooks of VitalNotch to Claude Code.
+    case connect
     /// Follow one session through memory and cores. `nil` shows everyone again.
     case follow(String?)
 }

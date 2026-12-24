@@ -78,6 +78,9 @@ final class DetailWindow: NSPanel {
         open(subject, on: panel, automatically: true)
     }
 
+    /// For the menu, which closes whatever was open.
+    func show(_ subject: Subject, on panel: NotchPanel) { open(subject, on: panel, automatically: false) }
+
     private func open(_ subject: Subject, on panel: NotchPanel, automatically: Bool) {
         let wasOpen = isOpen
         self.subject = subject
@@ -222,6 +225,10 @@ final class DetailWindow: NSPanel {
             perform(action)
             // Show the result for a moment and get out of the way, unless somebody else is waiting.
             if isAutomatic { scheduleRetreat(after: snapshot().board.waiting.isEmpty ? 2 : Timing.linger) }
+            refresh()
+        case .connect:
+            if isAutomatic { settle() }
+            perform(action)
             refresh()
         case .goToSession, .openUsagePage, .openActivityMonitor:
             perform(action)
