@@ -19,8 +19,14 @@ case "${1:-}" in "" | --draft) ;; *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; 
 identity=${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -n 1)}
 [ -n "$identity" ] || die "there is no Developer ID Application certificate in the keychain"
 
+version=$(sed -n 's/^version=//p' scripts/build-app.sh)
+if [ "${1:-}" = --draft ]; then
+    # Asked first, because the rest takes minutes. A published version stays as people downloaded it.
+    draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+    [ "$draft" != false ] || die "version $version is already published, raise it in scripts/build-app.sh"
+fi
+
 ARCHS="arm64 x86_64" SIGN_IDENTITY="$identity" scripts/build-app.sh
-version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")
 
 for file in MacOS/VitalNotch Helpers/vitalnotch-hook; do
     if LC_ALL=C grep -aqF "$HOME" "$app/Contents/$file"; then die "$file contains paths of this Mac"; fi
@@ -48,6 +54,8 @@ spctl --assess --type execute "$check/VitalNotch.app"
 (cd dist && shasum -a 256 VitalNotch.zip | tee VitalNotch.zip.sha256)
 echo "Ready: $zip, version $version"
 
-if [ "${1:-}" = --draft ]; then
+if [ "${draft:-}" = true ]; then
+    gh release upload "v$version" "$zip" "$zip.sha256" --clobber
+elif [ "${1:-}" = --draft ]; then
     gh release create "v$version" "$zip" "$zip.sha256" --draft --target main --title "VitalNotch $version" --generate-notes
 fi

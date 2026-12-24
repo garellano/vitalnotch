@@ -9,6 +9,7 @@ for arch in ${ARCHS:-}; do build+=(--arch "$arch"); done
 "${build[@]}" --quiet
 bin=$("${build[@]}" --show-bin-path)
 app=dist/VitalNotch.app
+version=0.1.0
 
 rm -rf dist/VitalNotch.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
@@ -16,7 +17,7 @@ cp "$bin/VitalNotch" "$app/Contents/MacOS/"
 cp "$bin/vitalnotch-hook" "$app/Contents/Helpers/"
 # The debug symbols name the folders of whoever built it, and nobody else has the files they point to.
 strip -Sx "$app/Contents/MacOS/VitalNotch" "$app/Contents/Helpers/vitalnotch-hook"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -24,7 +25,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>VitalNotch</string>
   <key>CFBundleExecutable</key><string>VitalNotch</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
